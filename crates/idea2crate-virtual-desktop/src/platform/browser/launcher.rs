@@ -1,0 +1,177 @@
+//! Run the standard eframe App inside the shared browser desktop.
+use super::{AgentBridge, Reset, available_document, host::Hosted, viewports::Viewports};
+use crate::desktop::Desktop;
+use eframe::{App, Frame, egui};
+use std::{cell::RefCell, rc::Rc};
+use wasm_bindgen::{JsCast, prelude::*};
+use web_sys::HtmlCanvasElement;
+
+/// A running browser app. Keep the returned JavaScript object alive until unmount.
+/// `destroy()` and the generated `free()` both release renderer and bridge resources.
+#[wasm_bindgen]
+pub struct WebApp {
+    runner: eframe::WebRunner,
+    bridge: Rc<RefCell<Option<AgentBridge>>>,
+    host: Rc<RefCell<Option<Hosted>>>,
+}
+
+#[wasm_bindgen]
+impl WebApp {
+    /// Stop this app. Repeated calls are harmless, including after another app starts.
+    pub fn destroy(&self) {
+        self.runner.destroy();
+        self.bridge.borrow_mut().take();
+        self.host.borrow_mut().take();
+    }
+
+    pub fn has_panicked(&self) -> bool {
+        self.runner.has_panicked()
+    }
+}
+
+impl Drop for WebApp {
+    fn drop(&mut self) {
+        self.destroy();
+    }
+}
+
+/// Start an App on the standard page's `#canvas` using eframe's default WebOptions.
+///
+/// The factory receives the actual CreationContext and keeps its App lifecycle.
+/// The desktop provides the root window and shared surface for child windows.
+pub async fn launch(app_creator: eframe::AppCreator<'static>) -> Result<WebApp, JsValue> {
+    launch_with_reset(app_creator, Reset::default()).await
+}
+
+pub(super) async fn launch_with_reset(
+    app_creator: eframe::AppCreator<'static>,
+    reset: Reset,
+) -> Result<WebApp, JsValue> {
+    let canvas = available_document()?
+        .get_element_by_id("canvas")
+        .ok_or_else(|| JsValue::from_str("canvas #canvas unavailable"))?
+        .dyn_into::<HtmlCanvasElement>()
+        .map_err(|_| JsValue::from_str("element #canvas is not a canvas"))?;
+    launch_canvas(canvas, eframe::WebOptions::default(), app_creator, reset).await
+}
+
+/// Start on an existing canvas with project-specific renderer options.
+pub async fn launch_on(
+    canvas: HtmlCanvasElement,
+    options: eframe::WebOptions,
+    app_creator: eframe::AppCreator<'static>,
+) -> Result<WebApp, JsValue> {
+    launch_canvas(canvas, options, app_creator, Reset::default()).await
+}
+
+async fn launch_canvas(
+    canvas: HtmlCanvasElement,
+    options: eframe::WebOptions,
+    app_creator: eframe::AppCreator<'static>,
+    reset: Reset,
+) -> Result<WebApp, JsValue> {
+    let document = available_document()?;
+    let app = WebApp {
+        runner: eframe::WebRunner::new(),
+        bridge: Rc::new(RefCell::new(None)),
+        host: Rc::new(RefCell::new(None)),
+    };
+    let bridge = app.bridge.clone();
+    let host = app.host.clone();
+    app.runner
+        .start(
+            canvas,
+            options,
+            Box::new(move |cc| {
+                let viewports = Viewports::install(&cc.egui_ctx);
+                let desktop = Desktop::install(&cc.egui_ctx);
+                *host.borrow_mut() = Hosted::install(&document, &cc.egui_ctx, &desktop)
+                    .map_err(|error| format!("desktop host: {error:?}"))?;
+                let instance = app_creator(cc)?;
+                *bridge.borrow_mut() = Some(
+                    AgentBridge::install_for(&cc.egui_ctx, desktop.session(), reset)
+                        .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
+                );
+                let title = document
+                    .query_selector("meta[name='application-name']")
+                    .ok()
+                    .flatten()
+                    .and_then(|meta| meta.get_attribute("content"))
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| document.title());
+                let page_links = document.get_element_by_id("app-links").and_then(|links| {
+                    let label = links.get_attribute("data-keyboard-link")?;
+                    let target = if document.get_element_by_id("download").is_some() {
+                        "#download"
+                    } else {
+                        "#app-links"
+                    };
+                    Some((label, target))
+                });
+                Ok(Box::new(DesktopApp {
+                    instance,
+                    desktop,
+                    viewports,
+                    title,
+                    page_links,
+                }))
+            }),
+        )
+        .await?;
+    Ok(app)
+}
+
+struct DesktopApp {
+    instance: Box<dyn App>,
+    desktop: Desktop,
+    viewports: Viewports,
+    title: String,
+    page_links: Option<(String, &'static str)>,
+}
+
+impl App for DesktopApp {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
+        self.desktop.show_workspace(ui, &self.title, |ui| {
+            if let Some((label, target)) = &self.page_links {
+                egui::Panel::bottom("sandbox-page-links")
+                    .resizable(false)
+                    .show(ui, |ui| {
+                        ui.hyperlink_to(label, *target);
+                    });
+            }
+            self.instance.ui(ui, frame);
+        });
+        self.viewports.show(ui.ctx(), self.desktop.session());
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut Frame) {
+        self.instance.logic(ctx, frame);
+    }
+
+    fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
+        self.instance.on_exit(gl);
+    }
+
+    fn as_any_mut(&mut self) -> Option<&mut dyn std::any::Any> {
+        self.instance.as_any_mut()
+    }
+
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        if self.desktop.is_hosted() {
+            return [0.0; 4];
+        }
+        self.instance.clear_color(visuals)
+    }
+
+    fn persist_egui_memory(&self) -> bool {
+        false
+    }
+
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        super::host::apply_system_appearance(ctx, input);
+        self.viewports
+            .route_input(ctx, input, self.desktop.session());
+        super::host::receive_open_files(ctx, input);
+        self.instance.raw_input_hook(ctx, input);
+    }
+}

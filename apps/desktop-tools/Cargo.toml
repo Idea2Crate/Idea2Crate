@@ -1,0 +1,17 @@
+[package]
+name = "virtual-desktop-tools"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+idea2crate-virtual-desktop = { path = "../../crates/idea2crate-virtual-desktop", features = ["launcher"] }
+idea2crate-file-dialog = { path = "../../crates/idea2crate-file-dialog" }
+eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[lints.rust]
+unsafe_code = "forbid"

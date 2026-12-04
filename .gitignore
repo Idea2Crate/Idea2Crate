@@ -4,3 +4,7 @@ __pycache__/
 *.pem
 *.key
 .DS_Store
+/target/
+/.build/
+/tests/browser/node_modules/
+/tests/browser/test-results/

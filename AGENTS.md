@@ -33,7 +33,8 @@ outside our scope. Reuse compatible open-source components with attribution.
 - Report the checks actually run, failures and material gaps; never claim an
   unperformed acceptance check.
 - Use the project's pinned tools and documented checks. This repository's
-  Python and text checks run through `pre-commit run --all-files`.
+  Python, text and Rust checks run through `pre-commit run --all-files`.
+- Use Cargo's default workspace `target/` directory for builds.
 - Review the final diff for correctness, scope, stale code and documentation.
 - Keep PR titles short. PR bodies and PR progress comments contain only
   problem and fix lists for contributors without internal context. Omit
@@ -113,3 +114,8 @@ outside our scope. Reuse compatible open-source components with attribution.
 - Add reusable tools for demonstrated needs. Keep independent products in their
   own repositories. Document actual inputs, outputs and checks; do not create
   speculative frameworks or empty resource directories.
+- Add Virtual Desktop compatibility only when the consumer's existing application and
+  host behavior can run without Virtual Desktop-specific branches, adapters, or
+  registrations beyond the standard Web entry point. This applies to host code
+  as well as shared UI. Native application menus and status items that would
+  require a separate Virtual Desktop integration are outside the scope of support.

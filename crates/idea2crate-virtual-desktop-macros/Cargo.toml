@@ -1,0 +1,21 @@
+[package]
+name = "idea2crate-virtual-desktop-macros"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+description = "WASM entry point for idea2crate-virtual-desktop"
+repository = "https://github.com/Idea2Crate/Idea2Crate"
+license = "MIT"
+publish = false
+include = ["/src/**", "/Cargo.toml", "/LICENSE"]
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro-crate = "3.4"
+quote = "1.0"
+syn = { version = "2.0", features = ["full"] }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idea2Crate Virtual Desktop</title>
+<link rel="stylesheet" href="./workspace.css">
+<header>
+  <div class="menus">
+    <details>
+      <summary>Desktop</summary>
+      <div class="menu">
+        <button id="pick" type="button">Install application…</button>
+      </div>
+    </details>
+    <details id="active-menu" hidden>
+      <summary id="active-name"></summary>
+      <div class="menu">
+        <div id="active-windows"></div>
+        <button id="minimize" type="button">Minimize</button>
+        <button id="close-app" type="button">Close application</button>
+        <button id="uninstall" type="button">Uninstall</button>
+      </div>
+    </details>
+  </div>
+  <nav id="dock" aria-label="Dock"></nav>
+  <time id="clock"></time>
+</header>
+<main id="desktop" aria-label="Desktop"{{AUTOSTART}}>
+  <canvas id="wallpaper" aria-hidden="true"></canvas>
+  <div id="icons" aria-label="Desktop applications"></div>
+  <button id="version" type="button" data-version="{{VERSION}}" data-host-api="{{HOST_API}}">Desktop {{VERSION}}</button>
+  <p id="notice" role="status"></p>
+</main>
+<input id="package" type="file" accept=".i2app,application/zip" hidden>
+<dialog id="choose-package" aria-labelledby="choose-package-title">
+  <form method="dialog">
+    <h1 id="choose-package-title">Install application</h1>
+    <p>Choose an .i2app package from your computer.</p>
+    <div class="actions">
+      <button>Cancel</button>
+      <button id="choose-package-file">Choose package…</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="install" aria-labelledby="install-heading">
+  <form method="dialog">
+    <h1 id="install-heading">Install application</h1>
+    <div id="install-icon"></div>
+    <p id="install-name"></p>
+    <p id="install-requirements"></p>
+    <div class="actions">
+      <button>Cancel</button>
+      <button id="install-confirm" value="confirm">Install</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="about">
+  <form method="dialog">
+    <h1>Idea2Crate Virtual Desktop {{VERSION}}</h1>
+    <p>Installable package format {{FORMAT}} · Desktop API {{HOST_API}}</p>
+    <div class="actions"><button>Close</button></div>
+  </form>
+</dialog>
+<script type="module" src="./workspace.mjs"></script>
+</html>

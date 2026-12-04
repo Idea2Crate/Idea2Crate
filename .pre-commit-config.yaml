@@ -30,3 +30,21 @@ repos:
         language: python
         pass_filenames: false
         always_run: true
+      - id: rust-format
+        name: Rust formatting
+        entry: cargo fmt --all --check
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: rust-lint
+        name: WASM workspace Clippy
+        entry: cargo clippy --locked --workspace --lib --all-features --target wasm32-unknown-unknown -- -D warnings
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: rust-native-lint
+        name: Virtual Desktop native library and CLI Clippy
+        entry: cargo clippy --locked -p idea2crate-virtual-desktop --lib --bins --all-features -- -D warnings
+        language: system
+        pass_filenames: false
+        always_run: true

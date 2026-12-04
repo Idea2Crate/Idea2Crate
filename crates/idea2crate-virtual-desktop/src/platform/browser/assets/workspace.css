@@ -1,0 +1,89 @@
+:root {
+  color-scheme: light dark;
+  font: 14px system-ui, sans-serif;
+  --surface: light-dark(#fff, #181f2c);
+  --ink: light-dark(#192334, #edf2f9);
+  --line: light-dark(#dce4ef, #353f50);
+  --hover: light-dark(#e7efff, #303e5e);
+  --accent: light-dark(#244a9a, #a7c0ff);
+  --accent-ink: light-dark(#fff, #142746);
+  color: var(--ink);
+  background: #23345a;
+}
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; }
+button:disabled { cursor: default; opacity: .52; }
+button:focus-visible, summary:focus-visible { outline: 2px solid #98b5ee; outline-offset: 2px; }
+header {
+  position: relative; z-index: 1; min-height: 52px; padding: 5px 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(50px, 1fr);
+  align-items: center; gap: 8px; color: #edf3ff; background: #141e30;
+  border-bottom: 1px solid #31405b;
+}
+.menus, #dock { display: flex; gap: 5px; align-items: center; min-width: 0; }
+#dock { justify-content: safe center; overflow: auto; padding: 3px; }
+time { color: #d6e2f5; font-variant-numeric: tabular-nums; justify-self: end; }
+details { position: relative; min-width: 0; }
+summary { cursor: pointer; padding: 7px 8px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details[open] > summary, summary:hover { background: #273754; }
+.menu {
+  position: absolute; min-width: 180px; padding: 5px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px #07101d45; z-index: 1;
+}
+.menu button { text-align: left; display: block; width: 100%; padding: 8px; background: transparent; border-radius: 6px; }
+.menu button:hover:not(:disabled) { background: var(--hover); }
+#desktop { position: relative; overflow: hidden; isolation: isolate; }
+#wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#icons {
+  position: relative; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 72px);
+  grid-auto-columns: 87px; justify-content: start; gap: 5px 10px; height: 100%; padding: 15px 12px;
+  pointer-events: none;
+}
+.shortcut {
+  min-width: 0; padding: 3px 5px 5px; border-radius: 9px; background: transparent;
+  display: grid; align-content: start; gap: 3px; justify-items: center; text-align: center;
+  text-shadow: 0 1px 3px #102036; color: #f5f8ff; font-size: 12px; pointer-events: auto; overflow: hidden;
+}
+.shortcut:hover { background: #e1ecff22; }
+.tile {
+  width: 37px; height: 37px; border-radius: 9px; display: grid; place-items: center;
+  background: #2d486c; color: #eff5fd; font-size: 17px; font-weight: 650; text-shadow: none; overflow: hidden;
+}
+.tile-artwork { background: transparent; }
+.tile img { width: 100%; height: 100%; object-fit: contain; }
+.dock-icon { background: transparent; padding: 3px 4px 5px; position: relative; border-radius: 8px; }
+.dock-icon:hover, .dock-icon[data-active] { background: #364b73; }
+.dock-icon .tile { width: 28px; height: 28px; font-size: 14px; border-radius: 7px; }
+.dock-icon[data-running]::after {
+  content: ''; position: absolute; bottom: 2px; left: calc(50% - 2px);
+  width: 4px; height: 3px; background: #b8d1ff; border-radius: 2px;
+}
+/* Keep transparent guest canvases when the desktop appearance changes. */
+iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+#version {
+  position: absolute; bottom: 12px; right: 14px; padding: 5px 8px; border-radius: 7px;
+  color: #e6efff; background: #1626419e; font-size: 12px;
+}
+#notice {
+  position: absolute; z-index: 2147483647; bottom: 10px; left: 12px; max-width: 70%; margin: 0; padding: 6px 9px;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
+}
+#notice:empty { display: none; }
+dialog {
+  width: min(410px, calc(100% - 24px)); padding: 20px; background: var(--surface);
+  color: var(--ink); border: 1px solid var(--line); border-radius: 13px;
+}
+dialog::backdrop { background: #0d1a24aa; }
+#install-icon .tile { width: 46px; height: 46px; }
+h1 { font-size: 19px; margin: 0 0 12px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.actions button { padding: 8px 12px; border-radius: 8px; background: var(--hover); }
+#install-confirm { background: var(--accent); color: var(--accent-ink); }
+@media (max-width: 620px) {
+  header { padding: 4px; grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto; gap: 3px; }
+  #icons { grid-auto-flow: row; grid-template: none; grid-template-columns: repeat(auto-fill, 82px); align-content: start; }
+}
