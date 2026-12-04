@@ -7,5 +7,6 @@ if [[ "$(wasm-bindgen --version 2>/dev/null || true)" != "wasm-bindgen $wasm_bin
     cargo install --locked --force --bin wasm-bindgen wasm-bindgen-cli --version "=$wasm_bindgen_version"
 fi
 if [[ "$(cargo about --version 2>/dev/null || true)" != "cargo-about 0.9.2" ]]; then
-    cargo install --locked cargo-about --version '=0.9.2'
+    cargo install --locked --features cli --bin cargo-about cargo-about --version '=0.9.2'
 fi
+cargo about --version
