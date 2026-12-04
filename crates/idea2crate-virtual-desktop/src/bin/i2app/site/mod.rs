@@ -33,7 +33,7 @@ fn application_assets(
     let application_info = hosted
         .map(|(application, _)| application)
         .or(standalone_info.as_ref());
-    let thread_paths = bundle.thread_runtime_paths()?;
+    let thread_paths = bundle.thread_runtime_paths();
     let mut assets = bundle.assets;
     for path in thread_paths {
         assets.insert(path, embedded::THREADS.to_vec().into());

@@ -1,5 +1,8 @@
-//! Serve the desktop shell and isolate each installed app on a loopback origin.
-use super::http::{self, Request, Response};
+//! Serve the desktop shell and isolate each installed app on its own origin.
+use super::{
+    http::{self, Request, Response},
+    transport::Transport,
+};
 use crate::{
     Result,
     asset::{Asset, Assets},
@@ -34,12 +37,6 @@ const BUILT_IN_APPS: &[&str] = &[
     "org.idea2crate.task-manager",
 ];
 
-#[derive(Default)]
-struct Guests {
-    next: u64,
-    active: BTreeMap<u64, GuestServer>,
-}
-
 struct GuestServer {
     stop: oneshot::Sender<()>,
     task: JoinHandle<io::Result<()>>,
@@ -47,10 +44,11 @@ struct GuestServer {
 
 struct Desktop {
     address: SocketAddr,
+    transport: Transport,
     host: String,
     origin: String,
     assets: Assets,
-    guests: Mutex<Guests>,
+    guests: Mutex<BTreeMap<String, GuestServer>>,
     catalog: BTreeMap<String, Arc<GuestPage>>,
     development: Vec<Arc<GuestPage>>,
     mounts: PackageMounts,
@@ -155,14 +153,8 @@ pub(super) async fn serve(
     development: Vec<DevelopmentApp>,
     files: BTreeMap<String, PathBuf>,
     address: SocketAddr,
+    transport: Transport,
 ) -> Result<()> {
-    if !address.ip().is_loopback() {
-        return Err(format!(
-            "--bind {} cannot serve the installable desktop. Use --bind 127.0.0.1 or --bind ::1. To share an online demo, use i2app export-site.",
-            address.ip()
-        )
-        .into());
-    }
     let mut packages = BTreeMap::new();
     let mut mount_packages = BTreeMap::new();
     let defaults = bundled_apps()?;
@@ -181,8 +173,9 @@ pub(super) async fn serve(
         }
         packages.insert(info.application.app_id.clone(), (bundle, info, explicit));
     }
-    let (listener, address) = http::listen(address).await?;
-    let origin = format!("http://{address}");
+    let (listener, address) = http::listen(address, &transport).await?;
+    let host = transport.authority(address);
+    let origin = format!("{}://{host}", transport.scheme());
     let mut catalog = BTreeMap::new();
     let mut icons = BTreeMap::new();
     let mut entries = Vec::new();
@@ -250,10 +243,11 @@ pub(super) async fn serve(
         .collect::<Result<Vec<_>>>()?;
     let desktop = Arc::new(Desktop {
         address,
-        host: address.to_string(),
+        transport: transport.clone(),
+        host,
         origin,
         assets,
-        guests: Mutex::new(Guests::default()),
+        guests: Mutex::new(BTreeMap::new()),
         catalog,
         development,
         mounts: PackageMounts {
@@ -261,7 +255,7 @@ pub(super) async fn serve(
             files,
         },
     });
-    http::serve_requests(listener, pending(), move |request| {
+    http::serve_requests(listener, &transport, pending(), move |request| {
         desktop.clone().respond(request)
     })
     .await?;
@@ -316,12 +310,10 @@ impl Desktop {
             return http::empty(StatusCode::FORBIDDEN);
         }
         if let Some(id) = path.strip_prefix("/api/stop/") {
-            if let Ok(id) = id.parse() {
-                let stopped = self.guests.lock().unwrap().active.remove(&id);
-                if let Some(guest) = stopped {
-                    let _ = guest.stop.send(());
-                    let _ = guest.task.await;
-                }
+            let stopped = self.guests.lock().unwrap().remove(id);
+            if let Some(guest) = stopped {
+                let _ = guest.stop.send(());
+                let _ = guest.task.await;
             }
             return http::empty(StatusCode::NO_CONTENT);
         }
@@ -403,31 +395,37 @@ impl Desktop {
     async fn start_guest(&self, page: Arc<GuestPage>) -> Result<serde_json::Value> {
         let listener = TcpListener::bind((self.address.ip(), 0)).await?;
         let address = listener.local_addr()?;
-        let url = format!("http://{address}/{}", page.entry);
-        let host = address.to_string();
+        let transport = self.transport.clone();
+        let host = transport.authority(address);
+        let url = format!("{}://{host}/{}", transport.scheme(), page.entry);
+        let mut id = [0; 16];
+        getrandom::fill(&mut id)
+            .map_err(|error| format!("could not create an application ID: {error}"))?;
+        let id = format!("{:032x}", u128::from_ne_bytes(id));
         let mut guests = self.guests.lock().unwrap();
-        guests.active.retain(|_, guest| !guest.task.is_finished());
-        if guests.active.len() >= MAX_APPS {
+        guests.retain(|_, guest| !guest.task.is_finished());
+        if guests.len() >= MAX_APPS {
             return Err("too many active desktop applications".into());
         }
-        guests.next += 1;
-        let id = guests.next;
         let (stop, shutdown) = oneshot::channel();
         let shutdown = async {
             let _ = shutdown.await;
         };
-        let task = tokio::spawn(http::serve_requests(listener, shutdown, move |request| {
-            let page = page.clone();
-            let allowed = header_text(&request, header::HOST) == Some(host.as_str());
-            async move {
-                if allowed {
-                    http::respond(request, &page.assets, &page.files).await
-                } else {
-                    http::empty(StatusCode::FORBIDDEN)
+        let task = tokio::spawn(async move {
+            http::serve_requests(listener, &transport, shutdown, move |request| {
+                let page = page.clone();
+                let allowed = header_text(&request, header::HOST) == Some(host.as_str());
+                async move {
+                    if allowed {
+                        http::respond(request, &page.assets, &page.files).await
+                    } else {
+                        http::empty(StatusCode::FORBIDDEN)
+                    }
                 }
-            }
-        }));
-        guests.active.insert(id, GuestServer { stop, task });
+            })
+            .await
+        });
+        guests.insert(id.clone(), GuestServer { stop, task });
         Ok(serde_json::json!({"id": id, "url": url}))
     }
 }

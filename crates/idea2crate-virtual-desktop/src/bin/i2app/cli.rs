@@ -104,9 +104,21 @@ pub struct RunOptions {
     #[arg(long)]
     pub screen_capture: bool,
 
-    /// IPv4 or IPv6 address, or localhost. The installable desktop runs locally.
+    /// IPv4 or IPv6 address, or localhost
     #[arg(short, long, value_name = "ADDRESS", default_value = "127.0.0.1", value_parser = parse_bind, overrides_with = "bind")]
     bind: IpAddr,
+
+    /// HTTPS hostname or IP address used by browsers
+    #[arg(long, requires_all = ["tls_cert", "tls_key"])]
+    pub host: Option<String>,
+
+    /// PEM certificate chain trusted by the browser for the HTTPS hostname
+    #[arg(long, requires_all = ["host", "tls_key"], value_name = "PEM")]
+    pub tls_cert: Option<PathBuf>,
+
+    /// PEM private key for the HTTPS certificate
+    #[arg(long, requires_all = ["host", "tls_cert"], value_name = "PEM")]
+    pub tls_key: Option<PathBuf>,
 
     /// Listen on this port. The desktop defaults to 8080; use 0 for an unused port
     #[arg(short, long)]

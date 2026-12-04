@@ -214,6 +214,9 @@ try {
     }
     const wasm = await fetch(new URL(`${stem}_bg.wasm`, origin), {method: 'HEAD'});
     assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+    const header = await fetch(new URL(`${stem}_bg.wasm`, origin), {headers: {Range: 'bytes=0-7'}});
+    assert.equal(header.status, 206);
+    assert.deepEqual(new Uint8Array(await header.arrayBuffer()), Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
     const metadata = await (await fetch(new URL('version.json', origin))).json();
     assert.equal(metadata.format_version, 1);
     assert.equal(metadata.entry, `${stem}.js`);

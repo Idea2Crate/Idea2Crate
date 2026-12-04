@@ -74,7 +74,11 @@ include them with `--workspace`. They share the workspace lockfile.
 
 Rust hooks run formatting, WASM Clippy and native CLI Clippy.
 `i2app run` shares one Tokio runtime across the desktop and its app origins.
-HTTP responses stream file chunks through the blocking pool as clients read them.
+HTTP responses stream byte ranges from stored ZIP entries or read-only mount
+handles as clients request them. The access log goes to stderr. The desktop and
+guest listeners share the optional HTTPS certificate for network access.
+Runtime file modifications stay in the browser. The HTTP file handler accepts
+only GET and HEAD.
 CI builds the Virtual Desktop CLI and WASM fixtures in release mode. It passes the raw WASM to
 `pack`, which uses the matching official `wasm-bindgen` to generate bindings in
 a temporary directory and writes one `.i2app` file per app. The browser suite

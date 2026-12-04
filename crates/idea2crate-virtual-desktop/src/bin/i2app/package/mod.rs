@@ -96,34 +96,27 @@ pub struct Bundle {
 }
 
 impl Bundle {
-    pub(super) fn thread_runtime_paths(&self) -> Result<BTreeSet<String>> {
+    pub(super) fn thread_runtime_paths(&self) -> BTreeSet<String> {
         let mut paths = BTreeSet::new();
         if !self.runtime.is_web() {
-            return Ok(paths);
+            return paths;
         }
-        // A built site can keep its generated bindings in a versioned subdirectory.
-        for (name, script) in &self.assets {
+        // The runtime is host-provided. Find binding directories from the index
+        // without reading scripts or entry bodies during server startup.
+        for name in self.assets.keys() {
             let Some(stem) = name.strip_suffix(".js") else {
                 continue;
             };
             if !self.assets.contains_key(&format!("{stem}_bg.wasm")) {
                 continue;
             }
-            let source = script.contents()?;
-            if std::str::from_utf8(&source).is_ok_and(|source| {
-                source.contains("\"./i2app-threads.mjs\"")
-                    || source.contains("'./i2app-threads.mjs'")
-            }) {
-                let prefix = name.rsplit_once('/').map_or("", |(parent, _)| parent);
-                let path = if prefix.is_empty() {
-                    THREAD_MODULE.to_owned()
-                } else {
-                    format!("{prefix}/{THREAD_MODULE}")
-                };
-                paths.insert(path);
-            }
+            let path = name.rsplit_once('/').map_or_else(
+                || THREAD_MODULE.to_owned(),
+                |(parent, _)| format!("{parent}/{THREAD_MODULE}"),
+            );
+            paths.insert(path);
         }
-        Ok(paths)
+        paths
     }
 
     pub(super) fn application(&self) -> Option<Application> {
@@ -206,7 +199,7 @@ pub fn pack(options: PackOptions) -> Result<()> {
     } else {
         None
     };
-    for path in bundle.thread_runtime_paths()? {
+    for path in bundle.thread_runtime_paths() {
         bundle.assets.remove(&path);
     }
     let mut bundle = bundle.with_version(options.app_version, wasm_bindgen_version, application)?;
@@ -380,7 +373,7 @@ fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<Insta
         }
         let offset = file.data_start().ok_or("missing bundle entry offset")?;
         let asset = source.slice(offset, file.size())?;
-        if !on_demand || name == "icon.png" {
+        if !on_demand {
             // Reading through ZipFile checks the checksum for package inspection
             // and export. A locally served ZIP can instead seek into a stored entry.
             io::copy(&mut file, &mut io::sink())?;
@@ -472,10 +465,10 @@ fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {
     if let Some(icon) = &application.icon
         && (icon != "icon.png"
             || !assets.get(icon).is_some_and(|asset| {
+                let mut signature = [0; 8];
                 asset.len() <= 512 * 1024
-                    && asset
-                        .contents()
-                        .is_ok_and(|data| data.starts_with(b"\x89PNG\r\n\x1a\n"))
+                    && asset.reader().read_exact(&mut signature).is_ok()
+                    && &signature == b"\x89PNG\r\n\x1a\n"
             }))
     {
         return Err("application icon must be a PNG of at most 512 KiB".into());

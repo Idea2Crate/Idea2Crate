@@ -1,3 +1,4 @@
+use super::transport::Transport;
 use crate::{
     Result,
     asset::{Asset, Assets},
@@ -23,10 +24,13 @@ use std::{
     ops::Range,
     path::PathBuf,
     sync::Arc,
+    time::Duration,
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::TcpListener,
     task::{JoinSet, spawn_blocking},
+    time::timeout,
 };
 
 const FILE_CHUNK_SIZE: u64 = 64 * 1024;
@@ -39,10 +43,11 @@ pub async fn serve(
     assets: Assets,
     files: BTreeMap<String, PathBuf>,
     address: SocketAddr,
+    transport: Transport,
 ) -> Result<()> {
-    let (listener, _) = listen(address).await?;
+    let (listener, _) = listen(address, &transport).await?;
     let resources = Arc::new((assets, files));
-    serve_requests(listener, pending(), move |request| {
+    serve_requests(listener, &transport, pending(), move |request| {
         let resources = resources.clone();
         async move { respond(request, &resources.0, &resources.1).await }
     })
@@ -50,7 +55,10 @@ pub async fn serve(
     Ok(())
 }
 
-pub(super) async fn listen(address: SocketAddr) -> io::Result<(TcpListener, SocketAddr)> {
+pub(super) async fn listen(
+    address: SocketAddr,
+    transport: &Transport,
+) -> io::Result<(TcpListener, SocketAddr)> {
     let listener = TcpListener::bind(address).await.map_err(|error| {
         let hint = if error.kind() == io::ErrorKind::AddrInUse {
             " Use --port 0 to pick a free port."
@@ -71,15 +79,23 @@ pub(super) async fn listen(address: SocketAddr) -> io::Result<(TcpListener, Sock
         });
     }
     println!(
-        "Serving HTTP on {} port {} (http://{url_address}/) ...",
+        "Serving {} on {} port {} ({}://{}/) ...",
+        if transport.tls.is_some() {
+            "HTTPS"
+        } else {
+            "HTTP"
+        },
         address.ip(),
-        address.port()
+        address.port(),
+        transport.scheme(),
+        transport.authority(url_address)
     );
     Ok((listener, address))
 }
 
 pub(super) async fn serve_requests<F, Fut>(
     listener: TcpListener,
+    transport: &Transport,
     shutdown: impl Future<Output = ()>,
     respond: F,
 ) -> io::Result<()>
@@ -88,28 +104,64 @@ where
     Fut: Future<Output = Response> + Send + 'static,
 {
     tokio::pin!(shutdown);
+    let port = listener.local_addr()?.port();
     let mut connections = JoinSet::new();
     loop {
-        let (socket, _) = tokio::select! {
+        let (socket, peer) = tokio::select! {
             () = &mut shutdown => break,
             connection = listener.accept() => connection?,
             _ = connections.join_next(), if !connections.is_empty() => continue,
         };
         let respond = respond.clone();
+        let tls = transport.tls.clone();
         connections.spawn(async move {
-            let service = service_fn(move |request| {
-                let response = respond(request);
-                async move { Ok::<_, Infallible>(response.await) }
-            });
-            let _ = http1::Builder::new()
-                .timer(TokioTimer::new())
-                .serve_connection(TokioIo::new(socket), service)
-                .await;
+            if let Some(tls) = tls {
+                if let Ok(Ok(stream)) = timeout(Duration::from_secs(10), tls.accept(socket)).await {
+                    serve_connection(stream, peer, port, respond).await;
+                }
+            } else {
+                serve_connection(socket, peer, port, respond).await;
+            }
         });
     }
     drop(listener);
     connections.shutdown().await;
     Ok(())
+}
+
+async fn serve_connection<F, Fut>(
+    socket: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    peer: SocketAddr,
+    port: u16,
+    respond: F,
+) where
+    F: Fn(Request) -> Fut + Send + 'static,
+    Fut: Future<Output = Response> + Send + 'static,
+{
+    let service = service_fn(move |request: Request| {
+        let method = request.method().clone();
+        let path = request.uri().path();
+        let path = if path.starts_with("/api/stop/") {
+            "/api/stop/[app]"
+        } else {
+            path
+        }
+        .to_owned();
+        let response = respond(request);
+        async move {
+            let response = response.await;
+            eprintln!(
+                "{} - :{port} {method} {path:?} {}",
+                peer.ip(),
+                response.status().as_u16()
+            );
+            Ok::<_, Infallible>(response)
+        }
+    });
+    let _ = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .serve_connection(TokioIo::new(socket), service)
+        .await;
 }
 
 pub(super) async fn respond(
@@ -131,7 +183,6 @@ pub(super) async fn respond(
     let mime = mime_guess::from_path(name)
         .first_raw()
         .unwrap_or("application/octet-stream");
-    let mounted = name.starts_with(mounts::PREFIX);
     let asset = if let Some(asset) = assets.get(name) {
         asset.clone()
     } else if let Some(path) = files.get(name).cloned() {
@@ -143,10 +194,10 @@ pub(super) async fn respond(
     } else {
         return empty(StatusCode::NOT_FOUND);
     };
-    send(&request, mime, asset, mounted)
+    send(&request, mime, asset)
 }
 
-fn send(request: &Request, mime: &str, asset: Asset, mounted: bool) -> Response {
+fn send(request: &Request, mime: &str, asset: Asset) -> Response {
     let size = asset.len();
     let content_type = if mime.starts_with("text/") {
         format!("{mime}; charset=utf-8").into()
@@ -156,27 +207,23 @@ fn send(request: &Request, mime: &str, asset: Asset, mounted: bool) -> Response 
     let mut response = hyper::Response::builder()
         .header(header::CONTENT_TYPE, content_type.as_ref())
         .header(header::CACHE_CONTROL, "no-store")
+        .header(header::ACCEPT_RANGES, "bytes")
         .header("cross-origin-opener-policy", "same-origin")
         .header("cross-origin-embedder-policy", "require-corp");
     if mime == "text/html" {
         // The workspace and each application document have distinct loopback origins.
         response = response.header("cross-origin-resource-policy", "cross-origin");
     }
-    if mounted {
-        response = response.header(header::ACCEPT_RANGES, "bytes");
-    }
-    let range = if mounted
-        && request.method() == Method::GET
-        && !request.headers().contains_key(header::IF_RANGE)
-    {
-        request
-            .headers()
-            .get(header::RANGE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| byte_range(value, size))
-    } else {
-        None
-    };
+    let range =
+        if request.method() == Method::GET && !request.headers().contains_key(header::IF_RANGE) {
+            request
+                .headers()
+                .get(header::RANGE)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| byte_range(value, size))
+        } else {
+            None
+        };
     let (status, range) = match range {
         Some(range) if range.is_empty() => {
             return response
