@@ -114,6 +114,8 @@ try {
     control.label === 'Moss' && !control.disabled));
   await settingsApp.control('Button', 'Moss').click();
   await page.waitForFunction(() => document.querySelector('#desktop').dataset.wallpaper === 'moss');
+  await settingsApp.frame.waitForFunction(() => window.idea2crateVirtualDesktop.snapshot().controls.some(control =>
+    control.label === 'Dark' && !control.disabled));
   await settingsApp.control('Button', 'Dark').click();
   await page.waitForFunction(() => document.documentElement.dataset.appearance === 'dark');
   assert.equal((await notesApp.control('MultilineTextInput', 'Note text').read()).value, 'Still running');
