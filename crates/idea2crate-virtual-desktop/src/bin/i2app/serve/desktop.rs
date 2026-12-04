@@ -157,7 +157,11 @@ pub(super) async fn serve(
     address: SocketAddr,
 ) -> Result<()> {
     if !address.ip().is_loopback() {
-        return Err("the installable desktop must bind to a loopback address".into());
+        return Err(format!(
+            "--bind {} cannot serve the installable desktop. Use --bind 127.0.0.1 or --bind ::1. To share an online demo, use i2app export-site.",
+            address.ip()
+        )
+        .into());
     }
     let mut packages = BTreeMap::new();
     let mut mount_packages = BTreeMap::new();

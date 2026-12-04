@@ -51,7 +51,17 @@ pub async fn serve(
 }
 
 pub(super) async fn listen(address: SocketAddr) -> io::Result<(TcpListener, SocketAddr)> {
-    let listener = TcpListener::bind(address).await?;
+    let listener = TcpListener::bind(address).await.map_err(|error| {
+        let hint = if error.kind() == io::ErrorKind::AddrInUse {
+            " Use --port 0 to pick a free port."
+        } else {
+            ""
+        };
+        io::Error::new(
+            error.kind(),
+            format!("could not listen on {address}: {error}.{hint}"),
+        )
+    })?;
     let address = listener.local_addr()?;
     let mut url_address = address;
     if address.ip().is_unspecified() {

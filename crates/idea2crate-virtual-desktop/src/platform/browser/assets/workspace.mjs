@@ -218,7 +218,8 @@ async function start(app) {
     frame.title = app.name;
     if (autostart) frame.dataset.sandboxStartup = '';
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    frame.setAttribute('allow', "cross-origin-isolated; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
+    // Chromium needs an explicit allowlist wildcard to delegate isolation to IPv6 app origins.
+    frame.setAttribute('allow', "cross-origin-isolated *; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
     clip({frame, layers: []});
     const guest = {app, id, frame, origin: address.origin, layers: [], filesToOpen: []};
     guest.timeout = setTimeout(() => {

@@ -104,7 +104,7 @@ pub struct RunOptions {
     #[arg(long)]
     pub screen_capture: bool,
 
-    /// IPv4 or IPv6 address, or localhost
+    /// IPv4 or IPv6 address, or localhost. The installable desktop runs locally.
     #[arg(short, long, value_name = "ADDRESS", default_value = "127.0.0.1", value_parser = parse_bind, overrides_with = "bind")]
     bind: IpAddr,
 
@@ -127,11 +127,16 @@ fn parse_app_path(path: PathBuf) -> std::result::Result<PathBuf, &'static str> {
 }
 
 fn parse_bind(value: &str) -> std::result::Result<IpAddr, &'static str> {
-    if value == "localhost" {
+    if value.eq_ignore_ascii_case("localhost") {
         return Ok(Ipv4Addr::LOCALHOST.into());
     }
+    let value = value
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(value);
     value
-        .parse()
+        .parse::<IpAddr>()
+        .map(|address| address.to_canonical())
         .map_err(|_| "expected an IPv4 or IPv6 address, or localhost")
 }
 
