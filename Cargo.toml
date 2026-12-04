@@ -1,3 +1,12 @@
 [workspace]
-members = ["crates/egui-web-sandbox", "crates/egui-web-sandbox-macros", "examples/web-app"]
+members = [
+    "crates/idea2crate-file-dialog",
+    "crates/idea2crate-virtual-desktop",
+    "crates/idea2crate-virtual-desktop-macros",
+    "apps/system-settings",
+    "apps/desktop-tools",
+    "examples/notes",
+    "tests/browser/fixtures/startup-failure",
+]
+default-members = ["crates/idea2crate-virtual-desktop"]
 resolver = "3"

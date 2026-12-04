@@ -6,3 +6,5 @@ __pycache__/
 .DS_Store
 /target/
 /.build/
+/tests/browser/node_modules/
+/tests/browser/test-results/

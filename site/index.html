@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="在浏览器里运行和验证 egui 应用，支持本地虚拟桌面、独立会话和可分享的交互示例。">
+<title>Idea2Crate Virtual Desktop</title>
+<link rel="stylesheet" href="./style.css">
+<header>
+  <nav class="container" aria-label="站点导航">
+    <a class="brand" href="./">Idea2Crate</a>
+    <a href="https://github.com/Idea2Crate/Idea2Crate">GitHub</a>
+  </nav>
+</header>
+<main>
+  <section class="intro">
+    <div class="container">
+      <h1>Idea2Crate<br>Virtual Desktop</h1>
+      <p>在浏览器里运行 egui 应用。给人一个可直接体验的示例，也让 Agent 能用独立会话重放真实的鼠标和键盘操作。</p>
+      <div class="actions">
+        <a class="primary" href="./examples/notes/">体验 Notes</a>
+        <a class="secondary" href="https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0">获取 1.0.0</a>
+      </div>
+    </div>
+  </section>
+  <section class="container examples" aria-label="体验方式">
+    <article>
+      <h2>在线示例</h2>
+      <p>打开 Notes，编辑文本并试试独立文档窗口。刷新会重置示例会话。</p>
+      <a href="./examples/notes/">打开示例</a>
+    </article>
+    <article>
+      <h2>本地虚拟桌面</h2>
+      <p>解压后运行以下命令。完整桌面内置 Notes、Files、系统设置、任务管理器和应用管理器。</p>
+      <pre><code>./bin/i2app run -p 0</code></pre>
+      <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0/crates/idea2crate-virtual-desktop/docs/quick-start.md">阅读快速入门</a>
+    </article>
+  </section>
+</main>
+<footer class="container">
+  <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0/docs/releases/1.0.0.md">发布说明</a>
+  <a href="./examples/notes/site/THIRD-PARTY-NOTICES.txt">第三方许可</a>
+</footer>
+</html>

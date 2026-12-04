@@ -1,0 +1,53 @@
+const origin = document.querySelector('meta[name="sandbox-host"]').content;
+const post = data => parent.postMessage(data, origin);
+const status = document.querySelector('#status');
+new MutationObserver(() => {
+  const message = status.dataset.startupError;
+  if (message) post({type: 'startup-error', message});
+}).observe(status, {attributes: true, attributeFilter: ['data-startup-error']});
+
+document.addEventListener('pointerdown', event => {
+  if (event.isTrusted) post({type: 'activate'});
+}, true);
+document.addEventListener('dragover', event => {
+  if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+});
+document.addEventListener('drop', event => {
+  const [file] = event.dataTransfer.files;
+  if (!event.isTrusted || !file?.name.toLowerCase().endsWith('.i2app')) return;
+  event.preventDefault();
+  post({type: 'install', file});
+});
+
+let requestId = 0;
+function request(type, fields) {
+  return new Promise((resolve, reject) => {
+    const id = ++requestId;
+    function receive(event) {
+      if (event.source !== parent || event.origin !== origin ||
+          event.data?.type !== type + '-result' || event.data.id !== id) return;
+      cleanup();
+      if (event.data.error) reject(Error(event.data.error));
+      else resolve(event.data.value);
+    }
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(Error('No response from the desktop'));
+    }, 5000);
+    function cleanup() {
+      clearTimeout(timer);
+      window.removeEventListener('message', receive);
+    }
+    window.addEventListener('message', receive);
+    post({type, id, ...fields});
+  });
+}
+window.sandboxDesktopSettings = (action, value) => request('settings', {action, value});
+window.sandboxCaptureDesktop = () => request('capture');
+window.sandboxWorkspaceFiles = (operation, handle, value, data) =>
+  request('workspace-files', {operation, handle, value, data});
+
+window.addEventListener('message', event => {
+  if (event.origin === origin && event.source === parent &&
+      ['show', 'focus'].includes(event.data?.type)) document.querySelector('canvas')?.focus();
+});

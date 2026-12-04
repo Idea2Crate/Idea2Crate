@@ -1,0 +1,53 @@
+[package]
+name = "idea2crate-virtual-desktop"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.95"
+description = "An isolated egui desktop host for browser demos and agent-driven UI tests"
+repository = "https://github.com/Idea2Crate/Idea2Crate"
+license = "MIT"
+readme = "README.md"
+publish = false
+include = ["/src/**", "/docs/**", "/sysroot/**", "/Cargo.toml", "/README.md", "/LICENSE"]
+
+[features]
+web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
+launcher = ["web", "dep:eframe", "dep:idea2crate-virtual-desktop-macros", "dep:wasm-bindgen-futures", "web-sys/MessageEvent"]
+cli = ["dep:clap", "dep:futures-util", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:mime_guess", "dep:percent-encoding", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:zip"]
+
+[dependencies]
+egui = { version = "0.37.0", default-features = false }
+idea2crate-virtual-desktop-macros = { version = "=1.0.0", path = "../idea2crate-virtual-desktop-macros", optional = true }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+clap = { version = "4.6", optional = true, default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", optional = true, features = ["http1", "server"] }
+hyper-util = { version = "0.1", optional = true, features = ["tokio"] }
+mime_guess = { version = "2.0.5", optional = true, default-features = false }
+percent-encoding = { version = "2.3", optional = true }
+sha2 = { version = "0.11", optional = true }
+tempfile = { version = "3.27", optional = true }
+tokio = { version = "1", optional = true, features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+zip = { version = "9.7", optional = true, default-features = false }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = { version = "0.2.129", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "HtmlCanvasElement", "KeyboardEvent", "ClipboardEvent"] }
+eframe = { version = "0.37.0", optional = true, default-features = false, features = ["glow", "default_fonts"] }
+
+[[bin]]
+name = "i2app"
+required-features = ["cli"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"

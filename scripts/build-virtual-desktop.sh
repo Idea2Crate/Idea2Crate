@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 2 || ( "$1" != archive && "$1" != pages ) ]]; then
+    printf 'Usage: bash scripts/build-virtual-desktop.sh {archive|pages} OUTPUT_DIRECTORY\n' >&2
+    exit 2
+fi
+mode=$1
+mkdir -p "$2"
+output="$(cd "$2" && pwd)"
+if [[ -n "$(ls -A "$output")" ]]; then
+    printf 'Output directory must be empty: %s\n' "$output" >&2
+    exit 2
+fi
+cd "$(dirname "$0")/.."
+scratch="$(mktemp -d)"
+trap 'rm -rf "$scratch"' EXIT
+
+rust_version=1.99.0
+rust_source_sha256=3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa
+rust_source="rust-src-$rust_version"
+curl --fail --silent --show-error --location \
+    "https://static.rust-lang.org/dist/$rust_source.tar.xz" -o "$scratch/$rust_source.tar.xz"
+(cd "$scratch" && printf '%s  %s.tar.xz\n' "$rust_source_sha256" "$rust_source" | shasum -a 256 -c -)
+tar -xf "$scratch/$rust_source.tar.xz" -C "$scratch"
+
+prefix="$scratch/virtual-desktop"
+mkdir -p "$prefix/bin/apps"
+cli="$prefix/bin/i2app"
+cargo build --locked --release -p idea2crate-virtual-desktop --features cli --bin i2app
+cp target/release/i2app "$cli"
+if [[ "$(uname -s)" == Darwin ]]; then
+    codesign --force --sign - "$cli"
+    codesign --verify --strict "$cli"
+fi
+
+library="$scratch/$rust_source/rust-src/lib/rustlib/src/rust/library"
+RUSTC_BOOTSTRAP=1 rustup run "$rust_version" cargo fetch --locked \
+    --target wasm32-unknown-unknown --manifest-path "$library/Cargo.toml"
+sysroots="$prefix/share/i2app/sysroots"
+builder=crates/idea2crate-virtual-desktop/sysroot/build.py
+rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots"
+packages=(-p virtual-desktop-notes)
+if [[ "$mode" == archive ]]; then
+    rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots" --single-threaded
+    packages+=(-p virtual-desktop-system-settings -p virtual-desktop-tools)
+fi
+cargo build --locked --release --target wasm32-unknown-unknown \
+    --config "$("$cli" cargo-config)" "${packages[@]}"
+wasm=target/wasm32-unknown-unknown/release
+
+host="$(rustc -vV | awk '/^host:/ { print $2 }')"
+cargo about generate --locked --fail --workspace --features idea2crate-virtual-desktop/cli \
+    --target "$host" --target wasm32-unknown-unknown -o "$prefix/THIRD-PARTY-NOTICES.txt" \
+    scripts/third-party-notices.hbs
+fonts="$(cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown \
+    | python3 -c 'import json, pathlib, sys; print(next(pathlib.Path(p["manifest_path"]).parent / "fonts" for p in json.load(sys.stdin)["packages"] if p["name"] == "epaint_default_fonts"))')"
+for notice in "$fonts"/*.txt; do
+    printf '\n---- %s ----\n' "$(basename "$notice")" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+    cat "$notice" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+done
+cp "$scratch/$rust_source/LICENSE-APACHE" "$prefix/RUST-LICENSE-APACHE"
+cp "$scratch/$rust_source/LICENSE-MIT" "$prefix/RUST-LICENSE-MIT"
+cp "$scratch/$rust_source/COPYRIGHT" "$prefix/RUST-COPYRIGHT"
+
+if [[ "$mode" == pages ]]; then
+    for notice in "$prefix"/RUST-*; do
+        printf '\n---- %s ----\n' "$(basename "$notice")" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+        cat "$notice" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+    done
+    mkdir -p "$output/examples"
+    "$cli" export-site "$wasm/virtual-desktop-notes.wasm" --name "Notes · Virtual Desktop" \
+        --copy examples/notes/example.txt:example.txt \
+        --link "Source" https://github.com/Idea2Crate/Idea2Crate/tree/v1.0.0/examples/notes \
+        --link "Third-party notices" "$prefix/THIRD-PARTY-NOTICES.txt" \
+        -o "$output/examples/notes"
+    cp site/index.html site/style.css "$output"
+    touch "$output/.nojekyll"
+    exit 0
+fi
+
+pack() {
+    local id="$1" name="$2" binary="$3" icon="$4"
+    shift 4
+    "$cli" pack "$wasm/$binary.wasm" --app-id "org.idea2crate.$id" \
+        --name "$name" --app-version 0.1.0 --icon "$icon" -o "$prefix/bin/apps/$id.i2app" "$@"
+}
+
+pack notes Notes virtual-desktop-notes examples/notes/icon.png --copy examples/notes/example.txt:example.txt
+pack settings "System Settings" virtual_desktop_system_settings apps/system-settings/icon.png --desktop-settings
+pack task-manager "Task Manager" task-manager apps/desktop-tools/task-manager.png --desktop-settings
+pack app-manager "App Manager" app-manager apps/desktop-tools/app-manager.png --desktop-settings
+pack files Files files apps/desktop-tools/files.png --desktop-settings --copy examples/notes/example.txt:example.txt
+cp LICENSE "$prefix/"
+cp docs/releases/1.0.0.md "$prefix/README.md"
+version="$("$cli" --version)"
+archive="i2app-v${version##* }-$host.tar.gz"
+tar -czf "$output/$archive" -C "$scratch" virtual-desktop
+(cd "$output" && shasum -a 256 "$archive" > "$archive.sha256")

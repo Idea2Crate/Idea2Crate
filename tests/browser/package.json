@@ -1,0 +1,11 @@
+{
+  "name": "idea2crate-virtual-desktop-browser-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.62.1"
+  }
+}
