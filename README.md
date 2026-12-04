@@ -21,9 +21,9 @@ when needed; this repository does not synchronize or enforce project rules.
 | [idea2crate-virtual-desktop](skills/idea2crate-virtual-desktop/SKILL.md) | Integrate the Virtual Desktop while sharing application initialization across native and browser hosts |
 | [idea2crate-repo-setup](skills/idea2crate-repo-setup/SKILL.md) | Create a project or update its development rules when explicitly invoked |
 
-Virtual Desktop 1.0.0 has a [local desktop archive](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0)
+Virtual Desktop 1.0.0-alpha.1 has a [local desktop archive](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.1)
 and an [online Notes example](https://idea2crate.github.io/Idea2Crate/).
-For Rust integration, use the Git tag `v1.0.0` and follow the
+For Rust integration, use the Git tag `v1.0.0-alpha.1` and follow the
 [quick start](crates/idea2crate-virtual-desktop/docs/quick-start.md).
 
 ## Repository setup skill

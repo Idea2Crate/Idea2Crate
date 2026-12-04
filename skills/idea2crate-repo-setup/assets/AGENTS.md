@@ -47,6 +47,10 @@ and links to product and architecture documents.
 
 ## Contributions and publication
 
+- Use [Semantic Versioning 2.0.0](https://semver.org/) for releases. Define the
+  public compatibility contract and select the version based on changes to it.
+  Use prerelease identifiers for early builds. Published versions are immutable.
+
 - Follow the repository's branch and review process. Do not bypass required
   checks, hooks or branch protections. Preserve security and LFS hooks when
   installing the project's local hooks.

@@ -71,7 +71,7 @@ Notes 的打开与另存为对话框和 Files 的目录浏览共用 [egui 文件
 建议使用带透明留白的正方形 PNG。更新已有应用的默认图标时，保持应用 ID 并重新打包，在桌面确认替换。
 运行中的应用可向根 viewport 发送标准 `egui::ViewportCommand::Icon(Some(icon))` 更新自己的桌面和 Dock 图标。
 发送 `Icon(None)` 或关闭应用后，会恢复包图标；包未指定图标时显示应用首字母。
-虚拟截图权限用 `--screen-capture` 声明。
+应用首次请求截取整个虚拟桌面时，系统会要求授权。可在「系统设置 → 安全」里按应用修改权限。
 
 安装包格式 2 要求应用 ID、名称、应用版本和宿主接口要求。宿主兼容同主版本
 且不高于当前版本的接口要求。已有格式 1 和 `--site` 产物仍可用 `run` 运行。
@@ -136,7 +136,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "1.0.0", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0", features = ["launcher"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.1", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.1", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
@@ -207,7 +207,8 @@ i2app run target/wasm32-unknown-unknown/release/my_app.wasm
 CLI 调用选定的 `wasm-bindgen`，把生成的资源读入内存后清理临时文件。
 通过回环地址单独运行普通 `.wasm`、wasm-bindgen 的 `.js` 或未声明安装信息的 Web `.i2app` 时，
 应用会在虚拟桌面自动打开，并在桌面和 Dock 中显示。每个桌面页面根据当前 CLI 的启动清单载入应用。
-应用默认可以读取自己的画面。开发时需要截取其他应用和壁纸，可加 `--screen-capture`。
+应用可以直接读取自己的渲染结果。使用桌面截图接口截取其他应用和壁纸时，由虚拟桌面询问权限。
+允许或拒绝只对当前桌面页面生效。
 分发时可以只交付 `.i2app`，用 Virtual Desktop CLI 打开。
 
 包体使用标准 ZIP，条目以未压缩方式存储。运行 `unzip target/my_app.i2app -d target/inspect` 即可解包。
@@ -225,15 +226,21 @@ i2app run target/my_app.i2app -p 8000 --bind ::1
 
 这个命令打印 `Serving HTTP on ::1 port 8000 (http://[::1]:8000/) ...`。
 端口 `0` 让系统分配空闲端口。默认监听 `127.0.0.1`，也可用 `localhost`、`::1` 或 `[::1]`。
-通过非回环地址以普通 HTTP 启动单个 `.wasm`、`.js` 或未声明安装信息的 Web 包时，
-会提供单应用预览。`pack --site` 打包的已有站点也使用单应用预览。
+`pack --site` 打包的已有站点使用单应用预览。
 启动地址写到标准输出。请求日志写到标准错误，记录客户端 IP、服务端口、方法、路径和状态码。
 查询参数和应用关闭凭据不进入日志。
 
 ### 从其他设备打开完整桌面
 
-完整桌面使用浏览器线程。跨设备访问时，用浏览器信任的 HTTPS 证书启动桌面。
-`--host` 填证书对应的域名或 IP，`--bind` 指定监听的网卡地址。
+普通 HTTP 可以打开桌面。用运行服务器的本机浏览器打开命令打印的回环地址，
+或者在另一台设备上使用服务器的网卡 IP。通过域名访问时，用 `--host` 指定该域名。
+
+```sh
+i2app run my_app.i2app --bind :: --port 8080
+```
+
+Snip2Pin 等使用 WASM 线程的应用需要安全上下文。跨设备运行它们时，用浏览器信任的
+HTTPS 证书启动桌面。`--host` 填证书对应的域名或 IP。
 
 ```sh
 i2app run my_app.i2app --bind :: --host desktop.example.net \
@@ -247,6 +254,8 @@ TCP 端口。网络需允许连接这些端口。选择你信任的网络，访�
 `run` 使用包索引按需读取 ZIP 条目，通过 HTTP 分段发送文件。它直接从源路径
 读取挂载文件。两者都支持 Range 请求。应用对挂载文件的更改留在当前桌面页面的写时
 复制层，刷新页面会丢弃。发布单应用静态示例时，使用 [`i2app export-site`](#导出到-github-pages)。
+请求只能读取启动时已登记的资源。实时挂载中的符号链接、硬链接和特殊文件会被拒绝。
+远程访问的信任边界和验证范围见 [安全报告](../../../docs/releases/1.0.0-alpha.1-security.md)。
 用 `i2app run --help` 或 `i2app pack --help` 查看各自的参数。
 
 ### 用 Cargo run 启动

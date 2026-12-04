@@ -343,6 +343,21 @@ pub struct DesktopTask {
     pub minimized: bool,
 }
 
+#[derive(Clone, Copy, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenCapturePermission {
+    Ask,
+    Allow,
+    Deny,
+}
+
+#[derive(serde::Deserialize)]
+pub struct ScreenCaptureApplication {
+    pub app_id: String,
+    pub name: String,
+    pub permission: ScreenCapturePermission,
+}
+
 impl DesktopSettings {
     /// Consume an application or window-list change reported by the desktop.
     pub fn take_application_change(ctx: &egui::Context) -> bool {
@@ -385,6 +400,22 @@ impl DesktopSettings {
     /// List running apps, including development apps.
     pub async fn tasks() -> Result<Vec<DesktopTask>, JsValue> {
         serde_json::from_str(&Self::request("tasks", None).await?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    /// Read the desktop page's per-application screen capture permissions.
+    pub async fn screen_capture_permissions() -> Result<Vec<ScreenCaptureApplication>, JsValue> {
+        serde_json::from_str(&Self::request("screen-capture-permissions", None).await?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
+    }
+
+    /// Update the permission for an installed or development app in this page.
+    pub async fn set_screen_capture_permission(
+        app_id: &str,
+        permission: ScreenCapturePermission,
+    ) -> Result<Vec<ScreenCaptureApplication>, JsValue> {
+        let value = serde_json::json!({ "app_id": app_id, "permission": permission }).to_string();
+        serde_json::from_str(&Self::request("screen-capture-permissions", Some(&value)).await?)
             .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 

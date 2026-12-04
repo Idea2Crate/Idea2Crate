@@ -9,11 +9,13 @@ const icons = byId('icons');
 const picker = byId('package');
 const installer = byId('install');
 const packageChooser = byId('choose-package');
+const captureDialog = byId('capture-permission');
 const activeMenu = byId('active-menu');
 const limit = 96 * 1024 * 1024;
 const apps = new Map();
 const workspaceFiles = new WorkspaceFiles();
 const running = new Map();
+const capturePermissions = new WeakMap();
 const iconUrls = new Map();
 const launching = new Map();
 const defaultWallpaper = 'tide';
@@ -32,6 +34,7 @@ const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 let menuWindows;
 let captureSequence = 0;
 let capture = null;
+let captureRequester = null;
 let pageEnded = false;
 
 function notice(message) {
@@ -50,8 +53,7 @@ async function api(action, body, keepalive = false) {
 async function inspect(blob) {
   if (blob.size > limit) throw Error('The package exceeds the 96 MiB install limit.');
   const info = await api('inspect', blob);
-  const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  return {...info, blob, hash: Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')};
+  return {...info, blob};
 }
 
 function tile(app, source) {
@@ -255,6 +257,7 @@ async function openFile(path) {
 function close(id) {
   const guest = running.get(id);
   if (!guest) return;
+  if (captureRequester === guest) captureDialog.close();
   capture?.frames.get(guest.id)?.reject(Error('A window closed during desktop capture.'));
   workspaceFiles.closeGuest(guest.id);
   running.delete(id);
@@ -392,6 +395,23 @@ async function desktopSetting(guest, action, value) {
         app_id: guest.app.app_id, name: guest.app.name,
         windows: guest.layers.filter(layer => layer.window).length, minimized: guest.frame.hidden,
       })));
+    case 'screen-capture-permissions': {
+      if (!guest.app.preinstalled || guest.app.app_id !== 'org.idea2crate.settings') {
+        throw Error('Open System Settings to manage screen capture permissions.');
+      }
+      if (value !== undefined) {
+        const {app_id, permission} = JSON.parse(value);
+        const app = apps.get(app_id);
+        if (!app || !['ask', 'allow', 'deny'].includes(permission)) {
+          throw Error('Invalid screen capture permission.');
+        }
+        capturePermissions.set(app, permission);
+        applicationsChanged();
+      }
+      return JSON.stringify([...apps.values()].map(app => ({
+        app_id: app.app_id, name: app.name, permission: capturePermissions.get(app) ?? 'ask',
+      })));
+    }
     case 'open': {
       const app = apps.get(value);
       if (!app) throw Error('This application is unavailable.');
@@ -436,15 +456,45 @@ function captureFrame(guest, data) {
 
 const validRect = rect => Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite);
 
+async function requestCapturePermission(requester) {
+  const previous = capturePermissions.get(requester.app);
+  if (previous === 'allow') return;
+  if (previous === 'deny') throw Error('Screen capture is blocked in System Settings.');
+  if (document.querySelector('dialog[open]')) throw Error('Finish the open desktop dialog before capturing.');
+  captureRequester = requester;
+  captureDialog.returnValue = '';
+  byId('capture-permission-message').textContent = `“${requester.app.name}” wants to capture this virtual desktop.`;
+  captureDialog.showModal();
+  const timer = setTimeout(() => captureDialog.close(), 60_000);
+  try {
+    await new Promise(resolve => captureDialog.addEventListener('close', resolve, {once: true}));
+    const permission = captureDialog.returnValue;
+    if (running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
+      throw Error('The requesting application no longer has focus.');
+    }
+    if (permission === 'allow' || permission === 'deny') {
+      capturePermissions.set(requester.app, permission);
+      applicationsChanged();
+    }
+    if (permission !== 'allow') throw Error('Screen capture was declined.');
+  } finally {
+    clearTimeout(timer);
+    captureRequester = null;
+  }
+}
+
 async function captureWorkspace(requester, requestId) {
   if (requester.app.app_id !== active) throw Error('Focus the application before capturing the desktop.');
-  if (capture) throw Error('A desktop capture is already in progress.');
+  if (capture || captureRequester) throw Error('A desktop capture is already in progress.');
+  await requestCapturePermission(requester);
+  if (capture || running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
+    throw Error('The requesting application can no longer capture the desktop.');
+  }
   const id = String(++captureSequence);
   const frames = new Map();
   capture = {id, frames};
-  const fullDesktop = requester.app.screen_capture;
   const guests = [...running.values()].filter(guest =>
-    (fullDesktop || guest === requester) && !guest.frame.hidden && guest.layers.length)
+    !guest.frame.hidden && guest.layers.length)
     .sort((left, right) => Number(left.frame.style.zIndex) - Number(right.frame.style.zIndex));
   const visible = guests.map(guest => ({layers: guest.layers, guest}));
   const cssWidth = desktop.clientWidth;
@@ -459,7 +509,7 @@ async function captureWorkspace(requester, requestId) {
   try {
     const surface = new OffscreenCanvas(width, height);
     const draw = surface.getContext('2d', {willReadFrequently: true});
-    if (fullDesktop) draw.drawImage(backdrop, 0, 0, width, height);
+    draw.drawImage(backdrop, 0, 0, width, height);
     const snapshots = visible.map(({guest}) => new Promise((resolve, reject) => {
       frames.set(guest.id, {resolve, reject});
       send(guest, {type: 'render-capture', id});
@@ -468,6 +518,9 @@ async function captureWorkspace(requester, requestId) {
       timer = setTimeout(() => reject(Error('A window did not return a capture.')), 3200);
     });
     const images = await Promise.race([Promise.all(snapshots), timeout]);
+    if (running.get(requester.app.app_id) !== requester || capturePermissions.get(requester.app) !== 'allow') {
+      throw Error('Screen capture permission changed.');
+    }
     for (const [index, image] of images.entries()) {
       const layer = new OffscreenCanvas(image.width, image.height);
       const rgba = new Uint8ClampedArray(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength);
@@ -512,6 +565,7 @@ window.addEventListener('message', async event => {
     if (active === guest.app.app_id) renderMenu();
     if (guest.layers.filter(layer => layer.window).length !== windows) applicationsChanged();
   } else if (type === 'appearance-ready') {
+    if (captureRequester === guest) captureDialog.close();
     workspaceFiles.closeGuest(guest.id);
     applyAppearance(guest);
   } else if (type === 'activate') {
@@ -554,6 +608,7 @@ async function install(blob) {
     notice('Checking package…');
     const app = await inspect(blob);
     const previous = apps.get(app.app_id);
+    if (previous?.preinstalled) throw Error('A bundled application can only be replaced by the server operator.');
     if (previous?.hash === app.hash) {
       notice(`${app.name} is already installed.`);
       return;
@@ -564,7 +619,6 @@ async function install(blob) {
     byId('install-requirements').textContent =
       `${app.app_id} · Compatible with Desktop API ${app.host_api}` +
       (app.desktop_settings ? ' · Can manage desktop settings and applications' : '') +
-      (app.screen_capture ? ' · Can capture the virtual desktop' : '') +
       (previous?.app_version === app.app_version ? ' · Same version, different package' :
         previous ? ` · Replaces ${previous.app_version}` : '');
     byId('install-confirm').textContent = previous ? 'Replace' : 'Install';

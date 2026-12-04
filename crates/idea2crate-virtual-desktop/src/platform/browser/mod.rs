@@ -12,7 +12,10 @@ pub(crate) use host::DesktopLayer;
 #[cfg(feature = "launcher")]
 pub(crate) use host::capture_workspace;
 #[cfg(feature = "launcher")]
-pub use host::{DesktopInfo, DesktopSettings, DesktopTask, InstalledApplication};
+pub use host::{
+    DesktopInfo, DesktopSettings, DesktopTask, InstalledApplication, ScreenCaptureApplication,
+    ScreenCapturePermission,
+};
 #[cfg(feature = "launcher")]
 pub use launcher::{WebApp, launch, launch_on};
 #[cfg(feature = "launcher")]

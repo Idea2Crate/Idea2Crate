@@ -39,6 +39,9 @@ existing project documentation for product behavior and architecture; do not
 create a fixed docs hierarchy when the project already has a suitable one.
 Remove obsolete or contradictory wording in the touched scope. Explain any
 material change in meaning, especially approvals, tests and publication rules.
+For Idea2Crate projects, keep release rules aligned with
+[Semantic Versioning 2.0.0](https://semver.org/). Preserve each project's public
+compatibility contract and publication approval process.
 
 If hooks or CI are requested, use the target ecosystem's established tools and
 keep the configuration in that repository. Pin external automation to immutable

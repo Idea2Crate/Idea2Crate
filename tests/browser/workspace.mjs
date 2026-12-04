@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
 
-const [url, notes, settings, mixed] = process.argv.slice(2);
-assert.ok(url && notes && settings && mixed, 'Provide both desktop URLs and the installable bundle paths');
+const [url, notes, settings, mixed, defaults] = process.argv.slice(2);
+assert.ok(url && notes && settings && mixed && defaults, 'Provide the desktop URLs and installable bundle paths');
 const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
 
@@ -53,7 +53,7 @@ try {
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
 
   async function open(name) {
-    await dock.getByRole('button', {name: `${name} in Dock`}).click();
+    await dock.getByRole('button', {name: `${name} in Dock`, exact: true}).click();
     const element = await page.locator(`iframe[title="${name}"]`).elementHandle();
     const frame = await element.contentFrame();
     const app = new VirtualDesktopPage(page, {frame});
@@ -142,9 +142,9 @@ try {
   });
   await waitForImage();
 
-  await dock.getByRole('button', {name: 'Notes in Dock'}).click();
+  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
   assert.equal(await page.locator('#active-name').textContent(), 'Notes');
-  const ownCapture = await notesApp.frame.evaluate(async () => {
+  const capture = app => app.frame.evaluate(async () => {
     const {windows, pixels} = await window.sandboxCaptureDesktop();
     return {
       windowCount: windows.length,
@@ -152,8 +152,13 @@ try {
       opaque: pixels.some((value, index) => index % 4 === 3 && value === 255),
     };
   });
-  assert.deepEqual(ownCapture, {windowCount: 1, cornerAlpha: 0, opaque: true},
-    'an app without screen capture permission receives its own window only');
+  const pendingCapture = capture(notesApp);
+  const consent = page.getByRole('dialog', {name: 'Allow screen capture?'});
+  await consent.getByText('“Notes” wants to capture this virtual desktop.').waitFor();
+  await consent.getByRole('button', {name: 'Allow', exact: true}).click();
+  const captured = await pendingCapture;
+  assert.ok(captured.windowCount >= 2);
+  assert.equal(captured.cornerAlpha, 255);
   await page.reload();
   await page.locator('#desktop[data-ready]').waitFor();
   assert.equal(await dock.getByRole('button').count(), 0, 'reload clears manually installed applications');
@@ -180,6 +185,32 @@ try {
     await manager.frame.waitForFunction(name => !window.idea2crateVirtualDesktop.snapshot().controls
       .some(control => control.role === 'Button' && control.label === name), name);
   }
+  await page.goto(defaults);
+  const requestingApp = await open('Notes');
+  const declined = assert.rejects(capture(requestingApp), /Screen capture was declined/);
+  await consent.getByRole('button', {name: "Don't Allow", exact: true}).click();
+  await declined;
+  const trustedSettings = await open('System Settings');
+  await trustedSettings.control('Button', 'Security').click();
+  async function changePermission(label, permission) {
+    await trustedSettings.frame.waitForFunction(label =>
+      window.idea2crateVirtualDesktop.snapshot().controls.some(control =>
+        control.label === label && !control.disabled), label);
+    await trustedSettings.settle();
+    await trustedSettings.control('Button', label).click();
+    await trustedSettings.frame.waitForFunction(async permission => {
+      const apps = JSON.parse(await window.sandboxDesktopSettings('screen-capture-permissions'));
+      return apps.find(app => app.app_id === 'org.idea2crate.notes').permission === permission;
+    }, permission);
+  }
+  await changePermission('Allow screen capture for Notes', 'allow');
+  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
+  assert.ok((await capture(requestingApp)).windowCount >= 2);
+  assert.equal(await consent.count(), 0);
+  await dock.getByRole('button', {name: 'System Settings in Dock'}).click();
+  await changePermission("Don't Allow screen capture for Notes", 'deny');
+  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
+  await assert.rejects(capture(requestingApp), /Screen capture is blocked/);
   assert.deepEqual(errors, []);
   console.log('PASS: package drop, window edges and drag frames, independent app origins, and fresh desktop sessions');
 } finally {

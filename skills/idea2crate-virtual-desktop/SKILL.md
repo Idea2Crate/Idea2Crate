@@ -43,6 +43,11 @@ on the Virtual Desktop host, CLI, or bundled applications.
 
 ## Test in the browser desktop
 
+Use [Semantic Versioning 2.0.0](https://semver.org/) for the host and application
+release versions. Mark early releases with a prerelease suffix such as
+`-alpha.1`. The desktop protocol and package format have independent
+compatibility versions.
+
 - Build the WASM app and start it with `i2app run`. The printed URL
   opens the app in the generic virtual desktop. Exercise OS-specific UI on
   the relevant native platform.

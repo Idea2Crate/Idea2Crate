@@ -100,16 +100,12 @@ pub struct RunOptions {
     )]
     pub apps: Vec<PathBuf>,
 
-    /// Allow a directly launched Web app to capture other virtual desktop windows
-    #[arg(long)]
-    pub screen_capture: bool,
-
     /// IPv4 or IPv6 address, or localhost
     #[arg(short, long, value_name = "ADDRESS", default_value = "127.0.0.1", value_parser = parse_bind, overrides_with = "bind")]
     bind: IpAddr,
 
-    /// HTTPS hostname or IP address used by browsers
-    #[arg(long, requires_all = ["tls_cert", "tls_key"])]
+    /// Hostname or IP address used by browsers. Defaults to the connected IP.
+    #[arg(long)]
     pub host: Option<String>,
 
     /// PEM certificate chain trusted by the browser for the HTTPS hostname
@@ -208,8 +204,4 @@ pub struct PackOptions {
     /// Request permission to change desktop appearance after installation
     #[arg(long, requires = "app_id")]
     pub desktop_settings: bool,
-
-    /// Request permission to capture the virtual workspace
-    #[arg(long, requires = "app_id")]
-    pub screen_capture: bool,
 }

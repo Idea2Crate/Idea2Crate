@@ -98,10 +98,9 @@ targets in paint order, including egui windows and deferred viewports.
 The launcher attaches the desktop session before it creates the app.
 On the installable desktop, window capture uses the window bounds. Composition
 keeps popups and shadows visible without adding them as capture targets.
-Capture includes the calling app's visible layers. Desktop capture permission
-adds other apps and the displayed wallpaper. Grant it with `--screen-capture`
-when packing an installable package or launching a development app.
-Canvas readback requires no browser screen-sharing permissions.
+Standalone capture includes the calling app's visible layers. The installable
+desktop requests permission before sharing its open windows and wallpaper with
+an app. The user can change the decision in System Settings under Security.
 Use egui's `show_viewport_deferred` for independent windows. Standard viewport
 commands handle drag, resize and activation.
 

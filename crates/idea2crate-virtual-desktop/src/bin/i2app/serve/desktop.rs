@@ -1,17 +1,18 @@
 //! Serve the desktop shell and isolate each installed app on its own origin.
 use super::{
-    http::{self, Request, Response},
+    http::{self, LocalAddress, Request, Response},
     transport::Transport,
 };
 use crate::{
     Result,
     asset::{Asset, Assets},
-    embedded, package, site,
+    embedded, mounts, package, site,
 };
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use hyper::{Method, StatusCode, body::Body as _, header};
 use idea2crate_virtual_desktop::DESKTOP_API_VERSION;
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
@@ -45,22 +46,20 @@ struct GuestServer {
 struct Desktop {
     address: SocketAddr,
     transport: Transport,
-    host: String,
-    origin: String,
     assets: Assets,
     guests: Mutex<BTreeMap<String, GuestServer>>,
-    catalog: BTreeMap<String, Arc<GuestPage>>,
-    development: Vec<Arc<GuestPage>>,
+    catalog: BTreeMap<String, GuestApp>,
+    development: Vec<GuestApp>,
     mounts: PackageMounts,
 }
 
 struct PackageMounts {
     packages: BTreeMap<String, Vec<Asset>>,
-    files: BTreeMap<String, PathBuf>,
+    files: mounts::Files,
 }
 
 impl PackageMounts {
-    fn for_package(&self, app_id: &str, bytes: &[u8]) -> BTreeMap<String, PathBuf> {
+    fn for_package(&self, app_id: &str, bytes: &[u8]) -> mounts::Files {
         let matches = |asset: &Asset| {
             if asset.len() != bytes.len() as u64 {
                 return false;
@@ -89,21 +88,21 @@ struct Inspection<'a> {
     #[serde(flatten)]
     info: &'a package::InstallInfo,
     icon_png: Option<&'a [u8]>,
+    hash: String,
 }
 
-pub(super) struct DevelopmentApp {
+pub(super) struct GuestApp {
     app: package::Application,
     bundle: package::Bundle,
-    files: BTreeMap<String, PathBuf>,
+    files: mounts::Files,
 }
 
-impl DevelopmentApp {
-    pub(super) fn new(
+impl GuestApp {
+    pub(super) fn development(
         index: usize,
         input: &Path,
         bundle: package::Bundle,
-        files: BTreeMap<String, PathBuf>,
-        screen_capture: bool,
+        files: mounts::Files,
     ) -> Self {
         let name = input
             .file_stem()
@@ -118,7 +117,6 @@ impl DevelopmentApp {
                 host_api: DESKTOP_API_VERSION.to_owned(),
                 icon: None,
                 desktop_settings: false,
-                screen_capture,
             },
             bundle,
             files,
@@ -126,32 +124,10 @@ impl DevelopmentApp {
     }
 }
 
-struct GuestPage {
-    entry: &'static str,
-    assets: Assets,
-    files: BTreeMap<String, PathBuf>,
-}
-
-impl GuestPage {
-    fn new(
-        bundle: package::Bundle,
-        app: &package::Application,
-        origin: &str,
-        files: BTreeMap<String, PathBuf>,
-    ) -> Result<Arc<Self>> {
-        let (entry, assets) = site::guest_assets(bundle, app, origin, &files)?;
-        Ok(Arc::new(Self {
-            entry,
-            assets,
-            files,
-        }))
-    }
-}
-
 pub(super) async fn serve(
     apps: &[PathBuf],
-    development: Vec<DevelopmentApp>,
-    files: BTreeMap<String, PathBuf>,
+    development: Vec<GuestApp>,
+    files: mounts::Files,
     address: SocketAddr,
     transport: Transport,
 ) -> Result<()> {
@@ -174,8 +150,6 @@ pub(super) async fn serve(
         packages.insert(info.application.app_id.clone(), (bundle, info, explicit));
     }
     let (listener, address) = http::listen(address, &transport).await?;
-    let host = transport.authority(address);
-    let origin = format!("{}://{host}", transport.scheme());
     let mut catalog = BTreeMap::new();
     let mut icons = BTreeMap::new();
     let mut entries = Vec::new();
@@ -196,7 +170,11 @@ pub(super) async fn serve(
         };
         catalog.insert(
             id,
-            GuestPage::new(bundle, &info.application, &origin, mounts)?,
+            GuestApp {
+                app: info.application,
+                bundle,
+                files: mounts,
+            },
         );
     }
     let catalog_index = serde_json::to_vec(&serde_json::json!({
@@ -237,15 +215,9 @@ pub(super) async fn serve(
         ("catalog.json".to_owned(), catalog_index.into()),
     ]);
     assets.extend(icons);
-    let development = development
-        .into_iter()
-        .map(|app| GuestPage::new(app.bundle, &app.app, &origin, app.files))
-        .collect::<Result<Vec<_>>>()?;
     let desktop = Arc::new(Desktop {
         address,
         transport: transport.clone(),
-        host,
-        origin,
         assets,
         guests: Mutex::new(BTreeMap::new()),
         catalog,
@@ -288,12 +260,16 @@ fn bundled_apps() -> Result<Vec<PathBuf>> {
 
 enum Upload {
     Inspect(serde_json::Value),
-    Start(Arc<GuestPage>),
+    Start(GuestApp),
 }
 
 impl Desktop {
     async fn respond(self: Arc<Self>, request: Request) -> Response {
-        if header_text(&request, header::HOST) != Some(self.host.as_str()) {
+        let Some(&LocalAddress(local)) = request.extensions().get::<LocalAddress>() else {
+            return http::empty(StatusCode::INTERNAL_SERVER_ERROR);
+        };
+        let host = self.transport.authority(local);
+        if header_text(&request, header::HOST) != Some(host.as_str()) {
             return http::empty(StatusCode::FORBIDDEN);
         }
         let path = request
@@ -306,7 +282,8 @@ impl Desktop {
         if request.method() != Method::POST {
             return http::empty(StatusCode::METHOD_NOT_ALLOWED);
         }
-        if header_text(&request, header::ORIGIN) != Some(self.origin.as_str()) {
+        let origin = format!("{}://{host}", self.transport.scheme());
+        if header_text(&request, header::ORIGIN) != Some(origin.as_str()) {
             return http::empty(StatusCode::FORBIDDEN);
         }
         if let Some(id) = path.strip_prefix("/api/stop/") {
@@ -325,13 +302,13 @@ impl Desktop {
             else {
                 return http::empty(StatusCode::NOT_FOUND);
             };
-            return respond_json(self.start_guest(page.clone()).await);
+            return respond_json(self.start_guest(page, local, &origin).await);
         }
         if let Some(id) = path.strip_prefix("/api/start-catalog/") {
             let Some(page) = self.catalog.get(id) else {
                 return http::empty(StatusCode::NOT_FOUND);
             };
-            return respond_json(self.start_guest(page.clone()).await);
+            return respond_json(self.start_guest(page, local, &origin).await);
         }
         let start = match path {
             "/api/inspect" => false,
@@ -360,7 +337,7 @@ impl Desktop {
         let upload = spawn_blocking(move || desktop.inspect(archive, start)).await;
         let outcome = match upload {
             Ok(Ok(Upload::Inspect(info))) => Ok(info),
-            Ok(Ok(Upload::Start(page))) => self.start_guest(page).await,
+            Ok(Ok(Upload::Start(page))) => self.start_guest(&page, local, &origin).await,
             Ok(Err(error)) => Err(error),
             Err(_) => return http::empty(StatusCode::INTERNAL_SERVER_ERROR),
         };
@@ -373,12 +350,11 @@ impl Desktop {
             let files = self
                 .mounts
                 .for_package(&info.application.app_id, &archive.contents()?);
-            return Ok(Upload::Start(GuestPage::new(
+            return Ok(Upload::Start(GuestApp {
+                app: info.application,
                 bundle,
-                &info.application,
-                &self.origin,
                 files,
-            )?));
+            }));
         }
         let icon_png = info
             .application
@@ -389,15 +365,27 @@ impl Desktop {
         Ok(Upload::Inspect(serde_json::to_value(Inspection {
             info: &info,
             icon_png: icon_png.as_deref(),
+            hash: Sha256::digest(archive.contents()?)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
         })?))
     }
 
-    async fn start_guest(&self, page: Arc<GuestPage>) -> Result<serde_json::Value> {
+    async fn start_guest(
+        &self,
+        page: &GuestApp,
+        mut local: SocketAddr,
+        origin: &str,
+    ) -> Result<serde_json::Value> {
+        let (entry, assets) =
+            site::guest_assets(page.bundle.clone(), &page.app, origin, &page.files)?;
+        let files = page.files.clone();
         let listener = TcpListener::bind((self.address.ip(), 0)).await?;
-        let address = listener.local_addr()?;
+        local.set_port(listener.local_addr()?.port());
         let transport = self.transport.clone();
-        let host = transport.authority(address);
-        let url = format!("{}://{host}/{}", transport.scheme(), page.entry);
+        let host = transport.authority(local);
+        let url = format!("{}://{host}/{entry}", transport.scheme());
         let mut id = [0; 16];
         getrandom::fill(&mut id)
             .map_err(|error| format!("could not create an application ID: {error}"))?;
@@ -411,13 +399,14 @@ impl Desktop {
         let shutdown = async {
             let _ = shutdown.await;
         };
+        let data = Arc::new((assets, files));
         let task = tokio::spawn(async move {
             http::serve_requests(listener, &transport, shutdown, move |request| {
-                let page = page.clone();
+                let data = data.clone();
                 let allowed = header_text(&request, header::HOST) == Some(host.as_str());
                 async move {
                     if allowed {
-                        http::respond(request, &page.assets, &page.files).await
+                        http::respond(request, &data.0, &data.1).await
                     } else {
                         http::empty(StatusCode::FORBIDDEN)
                     }

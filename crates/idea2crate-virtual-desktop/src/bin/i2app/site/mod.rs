@@ -14,7 +14,7 @@ use std::{
     collections::BTreeMap,
     fs,
     io::{self, ErrorKind},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 pub(super) const URL_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -26,7 +26,7 @@ const ISOLATION_MODULE: &str = "site-isolation.mjs";
 
 fn application_assets(
     bundle: Bundle,
-    live_files: &BTreeMap<String, PathBuf>,
+    live_files: &mounts::Files,
     hosted: Option<(&package::Application, &str)>,
 ) -> Result<(&'static str, Assets)> {
     let standalone_info = hosted.is_none().then(|| bundle.application()).flatten();
@@ -107,18 +107,18 @@ pub(super) fn guest_assets(
     bundle: Bundle,
     app: &package::Application,
     origin: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &mounts::Files,
 ) -> Result<(&'static str, Assets)> {
     application_assets(bundle, files, Some((app, origin)))
 }
 
-pub fn assets(bundle: Bundle, live_files: &BTreeMap<String, PathBuf>) -> Result<Assets> {
+pub fn assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
     desktop_assets(bundle, live_files, false)
 }
 
 fn desktop_assets(
     bundle: Bundle,
-    live_files: &BTreeMap<String, PathBuf>,
+    live_files: &mounts::Files,
     service_worker: bool,
 ) -> Result<Assets> {
     let (application, mut assets) = application_assets(bundle, live_files, None)?;

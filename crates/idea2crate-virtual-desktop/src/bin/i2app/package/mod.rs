@@ -53,8 +53,6 @@ pub struct Application {
     pub icon: Option<String>,
     #[serde(default)]
     pub desktop_settings: bool,
-    #[serde(default)]
-    pub screen_capture: bool,
 }
 
 #[derive(Serialize)]
@@ -89,6 +87,7 @@ impl Runtime {
     }
 }
 
+#[derive(Clone)]
 pub struct Bundle {
     pub entry: String,
     pub assets: Assets,
@@ -190,7 +189,6 @@ pub fn pack(options: PackOptions) -> Result<()> {
             host_api: DESKTOP_API_VERSION.to_owned(),
             icon: options.icon.as_ref().map(|_| "icon.png".to_owned()),
             desktop_settings: options.desktop_settings,
-            screen_capture: options.screen_capture,
         };
         if let Some(icon) = options.icon {
             bundle.assets.insert("icon.png".into(), read_asset(&icon)?);

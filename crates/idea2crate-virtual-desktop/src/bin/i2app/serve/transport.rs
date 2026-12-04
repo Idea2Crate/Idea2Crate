@@ -19,12 +19,10 @@ pub(super) struct Transport {
 
 impl Transport {
     pub(super) fn from_options(options: &RunOptions) -> Result<Self> {
-        let (Some(host), Some(cert), Some(key)) =
-            (&options.host, &options.tls_cert, &options.tls_key)
-        else {
-            return Ok(Self::default());
+        let host = options.host.as_deref().map(normalize_host).transpose()?;
+        let (Some(cert), Some(key)) = (&options.tls_cert, &options.tls_key) else {
+            return Ok(Self { tls: None, host });
         };
-        let host = normalize_host(host)?;
         let certs = CertificateDer::pem_file_iter(cert)
             .map_err(|error| format!("could not read TLS certificate: {error}"))?
             .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -35,7 +33,7 @@ impl Transport {
             .with_single_cert(certs, key)?;
         Ok(Self {
             tls: Some(TlsAcceptor::from(Arc::new(config))),
-            host: Some(host),
+            host,
         })
     }
 
@@ -44,17 +42,16 @@ impl Transport {
     }
 
     pub(super) fn authority(&self, address: SocketAddr) -> String {
-        let Some(host) = &self.host else {
-            if address.port() == 80 {
-                return match address.ip() {
-                    IpAddr::V4(address) => address.to_string(),
-                    IpAddr::V6(address) => format!("[{address}]"),
-                };
-            }
-            return address.to_string();
-        };
-        if address.port() == 443 {
-            host.clone()
+        let host = self
+            .host
+            .clone()
+            .unwrap_or_else(|| match address.ip().to_canonical() {
+                IpAddr::V4(address) => address.to_string(),
+                IpAddr::V6(address) => format!("[{address}]"),
+            });
+        let default_port = if self.tls.is_some() { 443 } else { 80 };
+        if address.port() == default_port {
+            host
         } else {
             format!("{host}:{}", address.port())
         }

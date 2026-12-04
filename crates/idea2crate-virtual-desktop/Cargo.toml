@@ -1,6 +1,6 @@
 [package]
 name = "idea2crate-virtual-desktop"
-version = "1.0.0"
+version = "1.0.0-alpha.1"
 edition = "2024"
 rust-version = "1.95"
 description = "An isolated egui desktop host for browser demos and agent-driven UI tests"
@@ -13,15 +13,17 @@ include = ["/src/**", "/docs/**", "/sysroot/**", "/Cargo.toml", "/README.md", "/
 [features]
 web = ["dep:wasm-bindgen", "dep:js-sys", "dep:web-sys"]
 launcher = ["web", "dep:eframe", "dep:idea2crate-virtual-desktop-macros", "dep:wasm-bindgen-futures", "web-sys/MessageEvent"]
-cli = ["dep:clap", "dep:futures-util", "dep:getrandom", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:mime_guess", "dep:percent-encoding", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:tokio-rustls", "dep:zip"]
+cli = ["dep:cap-fs-ext", "dep:cap-std", "dep:clap", "dep:futures-util", "dep:getrandom", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:mime_guess", "dep:percent-encoding", "dep:sha2", "dep:tempfile", "dep:tokio", "dep:tokio-rustls", "dep:zip"]
 
 [dependencies]
 egui = { version = "0.37.0", default-features = false }
-idea2crate-virtual-desktop-macros = { version = "=1.0.0", path = "../idea2crate-virtual-desktop-macros", optional = true }
+idea2crate-virtual-desktop-macros = { version = "=1.0.0-alpha.1", path = "../idea2crate-virtual-desktop-macros", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cap-fs-ext = { version = "4.0.3", optional = true }
+cap-std = { version = "4.0.3", optional = true }
 clap = { version = "4.6", optional = true, default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
 futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 getrandom = { version = "0.4", optional = true }
