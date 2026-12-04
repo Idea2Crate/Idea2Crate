@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {copyFile, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {copyFile, cp, link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -23,7 +23,7 @@ function startServer(executable, args, options) {
     app.once('close', code => { clearTimeout(timeout); reject(Error(`Server exited (${code}): ${diagnostics}`)); });
     app.stdout.on('data', data => {
       output += data;
-      const url = output.match(/^Serving HTTP on (?:127\.0\.0\.1|::1) port \d+ \((http:\/\/(?:127\.0\.0\.1|\[::1\]):\d+\/)\) \.\.\.$/m)?.[1];
+      const url = output.match(/^Serving HTTP on (?:127\.0\.0\.1|::1?) port \d+ \((http:\/\/(?:127\.0\.0\.1|\[::1\]):\d+\/)\) \.\.\.$/m)?.[1];
       if (url) { clearTimeout(timeout); resolve(url); }
     });
   });
@@ -107,6 +107,23 @@ try {
   for (const path of ['replaced/nested.txt', 'replaced.txt']) {
     assert.equal((await fetch(new URL(`files/notes/${path}`, overlaid.url))).status, 404);
   }
+  const outsideMount = join(empty, 'unmounted.txt');
+  await writeFile(outsideMount, 'Outside the mounted directory');
+  assert.equal((await fetch(new URL('files/copied%20notes/%2e%2e%2fversion.json', rawApp.url))).status, 404);
+  const replacedSource = join(seeds, 'replaced.txt');
+  const savedSource = join(seeds, 'saved-source.txt');
+  await rename(replacedSource, savedSource);
+  await link(outsideMount, replacedSource);
+  const replacedUrl = new URL('files/copied%20notes/replaced.txt', rawApp.url);
+  assert.equal((await fetch(replacedUrl)).status, 404);
+  if (process.platform !== 'win32') {
+    await rm(replacedSource);
+    await symlink(outsideMount, replacedSource);
+    assert.equal((await fetch(replacedUrl)).status, 404);
+  }
+  await rm(replacedSource);
+  await rename(savedSource, replacedSource);
+  assert.equal(await (await fetch(replacedUrl)).text(), 'Bundled file');
   // Slow downloads must not take up all capacity for independent clients.
   const paused = await Promise.all(Array.from({length: 6}, () =>
     fetch(new URL(`${notesStem}_bg.wasm`, notes.url), {signal: AbortSignal.timeout(5000)})));
@@ -214,6 +231,9 @@ try {
     }
     const wasm = await fetch(new URL(`${stem}_bg.wasm`, origin), {method: 'HEAD'});
     assert.equal(wasm.headers.get('content-type'), 'application/wasm');
+    const header = await fetch(new URL(`${stem}_bg.wasm`, origin), {headers: {Range: 'bytes=0-7'}});
+    assert.equal(header.status, 206);
+    assert.deepEqual(new Uint8Array(await header.arrayBuffer()), Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
     const metadata = await (await fetch(new URL('version.json', origin))).json();
     assert.equal(metadata.format_version, 1);
     assert.equal(metadata.entry, `${stem}.js`);
@@ -261,10 +281,6 @@ try {
   const managerBundle = installable[2];
   await copyFile(managerBundle, join(defaultApps, basename(managerBundle)));
   const mixedUrl = await startServer(isolated, ['-p', '0', notesBundle, installable[1]], options);
-  const installed = spawn(process.execPath, [workspaceTest, desktopUrl, ...installable.slice(0, 2), mixedUrl],
-    {stdio: 'inherit'});
-  const [desktopCode] = await once(installed, 'exit');
-  assert.equal(desktopCode, 0, 'installable desktop browser test failed');
   const catalog = async url => (await (await fetch(new URL('catalog.json', url))).json()).packages;
   const installedWithMount = await startServer(isolated, ['-p', '0', installable[0], ...mounts], options);
   assert.deepEqual((await catalog(installedWithMount)).map(app => app.name).sort(), ['App Manager', 'Notes']);
@@ -291,9 +307,13 @@ try {
   }
   execFileSync(command, ['pack', notesWasm, '--app-id', 'dev.example.notes', '--name', 'Other Notes',
     '--app-version', '0.1.0', '-o', join(defaultApps, 'other-notes.i2app')]);
-  const defaults = await startServer(isolated, ['--port=0', '--bind', '::1'], options);
+  const defaults = await startServer(isolated, ['--port=0', '--bind', '::'], options);
   assert.deepEqual((await catalog(defaults)).map(app => [app.name, app.preinstalled]),
     [['Other Notes', false], ['App Manager', true], ['Notes', true], ['System Settings', true]]);
+  const installed = spawn(process.execPath,
+    [workspaceTest, desktopUrl, ...installable.slice(0, 2), mixedUrl, defaults], {stdio: 'inherit'});
+  const [desktopCode] = await once(installed, 'exit');
+  assert.equal(desktopCode, 0, 'installable desktop browser test failed');
 } finally {
   for (const {app} of servers) app.kill();
   await Promise.all(servers.map(({closed}) => closed));

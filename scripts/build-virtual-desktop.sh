@@ -29,6 +29,8 @@ mkdir -p "$prefix/bin/apps"
 cli="$prefix/bin/i2app"
 cargo build --locked --release -p idea2crate-virtual-desktop --features cli --bin i2app
 cp target/release/i2app "$cli"
+version="$("$cli" --version)"
+version="${version##* }"
 if [[ "$(uname -s)" == Darwin ]]; then
     codesign --force --sign - "$cli"
     codesign --verify --strict "$cli"
@@ -71,7 +73,7 @@ if [[ "$mode" == pages ]]; then
     mkdir -p "$output/examples"
     "$cli" export-site "$wasm/virtual-desktop-notes.wasm" --name "Notes · Virtual Desktop" \
         --copy examples/notes/example.txt:example.txt \
-        --link "Source" https://github.com/Idea2Crate/Idea2Crate/tree/v1.0.0/examples/notes \
+        --link "Source" "https://github.com/Idea2Crate/Idea2Crate/tree/v$version/examples/notes" \
         --link "Third-party notices" "$prefix/THIRD-PARTY-NOTICES.txt" \
         -o "$output/examples/notes"
     cp site/index.html site/style.css "$output"
@@ -92,8 +94,8 @@ pack task-manager "Task Manager" task-manager apps/desktop-tools/task-manager.pn
 pack app-manager "App Manager" app-manager apps/desktop-tools/app-manager.png --desktop-settings
 pack files Files files apps/desktop-tools/files.png --desktop-settings --copy examples/notes/example.txt:example.txt
 cp LICENSE "$prefix/"
-cp docs/releases/1.0.0.md "$prefix/README.md"
-version="$("$cli" --version)"
-archive="i2app-v${version##* }-$host.tar.gz"
+cp "docs/releases/$version.md" "$prefix/README.md"
+cp "docs/releases/$version-security.md" "$prefix/SECURITY.md"
+archive="i2app-v$version-$host.tar.gz"
 tar -czf "$output/$archive" -C "$scratch" virtual-desktop
 (cd "$output" && shasum -a 256 "$archive" > "$archive.sha256")

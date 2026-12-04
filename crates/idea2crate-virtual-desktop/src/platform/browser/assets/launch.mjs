@@ -8,6 +8,9 @@ export async function initializeWeb(init, wasmModule, bindingsUrl) {
   const exports = WebAssembly.Module.exports(wasmModule);
   threaded = exports.some(({name}) => name === 'i2app_run_thread_v1');
   if (threaded && !globalThis.crossOriginIsolated) {
+    if (!globalThis.isSecureContext) {
+      throw Error('This app uses Rust threads. Open the desktop over HTTPS from another device, or use its loopback address on this computer.');
+    }
     // Direct links can reach the app page before the desktop bootstrap runs.
     const isolation = await import('./site-isolation.mjs').catch(() => null);
     if (await isolation?.reloadForIsolation()) return false;

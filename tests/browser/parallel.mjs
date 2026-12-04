@@ -16,6 +16,8 @@ async function open(scale = 1, query = '') {
   await page.goto(new URL(query, base).href);
   const app = new VirtualDesktopPage(page);
   await app.ready();
+  assert.equal(await app.frame.evaluate(() => crossOriginIsolated), true,
+    'the application frame can use shared memory');
   await app.settle();
   return app;
 }

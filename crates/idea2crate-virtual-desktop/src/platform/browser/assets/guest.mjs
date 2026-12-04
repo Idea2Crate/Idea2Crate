@@ -20,7 +20,7 @@ document.addEventListener('drop', event => {
 });
 
 let requestId = 0;
-function request(type, fields) {
+function request(type, fields, timeoutMs = 5000) {
   return new Promise((resolve, reject) => {
     const id = ++requestId;
     function receive(event) {
@@ -33,7 +33,7 @@ function request(type, fields) {
     const timer = setTimeout(() => {
       cleanup();
       reject(Error('No response from the desktop'));
-    }, 5000);
+    }, timeoutMs);
     function cleanup() {
       clearTimeout(timer);
       window.removeEventListener('message', receive);
@@ -43,7 +43,7 @@ function request(type, fields) {
   });
 }
 window.sandboxDesktopSettings = (action, value) => request('settings', {action, value});
-window.sandboxCaptureDesktop = () => request('capture');
+window.sandboxCaptureDesktop = () => request('capture', undefined, 70_000);
 window.sandboxWorkspaceFiles = (operation, handle, value, data) =>
   request('workspace-files', {operation, handle, value, data});
 

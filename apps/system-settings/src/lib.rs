@@ -1,7 +1,9 @@
 #![cfg(target_arch = "wasm32")]
 
 use eframe::egui;
-use idea2crate_virtual_desktop::web::{DesktopInfo, DesktopSettings};
+use idea2crate_virtual_desktop::web::{
+    DesktopInfo, DesktopSettings, ScreenCaptureApplication, ScreenCapturePermission,
+};
 use std::{cell::RefCell, future::Future, rc::Rc};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{JsFuture, js_sys::Promise, spawn_local};
@@ -36,6 +38,7 @@ pub fn create_app() -> eframe::AppCreator<'static> {
 enum Page {
     #[default]
     Appearance,
+    Security,
     About,
 }
 
@@ -50,6 +53,7 @@ struct State {
     wallpaper: String,
     appearance: String,
     info: Option<DesktopInfo>,
+    capture_apps: Vec<ScreenCaptureApplication>,
     error: Option<String>,
     busy: bool,
 }
@@ -62,6 +66,7 @@ enum Update {
     Wallpaper(String),
     Appearance(String),
     Info(DesktopInfo),
+    CapturePermissions(Vec<ScreenCaptureApplication>),
     Unchanged,
 }
 
@@ -90,6 +95,7 @@ impl Settings {
                 Ok(Update::Wallpaper(wallpaper)) => state.wallpaper = wallpaper,
                 Ok(Update::Appearance(appearance)) => state.appearance = appearance,
                 Ok(Update::Info(info)) => state.info = Some(info),
+                Ok(Update::CapturePermissions(apps)) => state.capture_apps = apps,
                 Ok(Update::Unchanged) => {}
                 Err(error) => {
                     state.error = Some(error.as_string().unwrap_or_else(|| format!("{error:?}")));
@@ -144,7 +150,11 @@ impl eframe::App for Settings {
         let previous = self.page;
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
         let navigation = |ui: &mut egui::Ui, page: &mut Page| {
-            for (target, title) in [(Page::Appearance, "Appearance"), (Page::About, "About")] {
+            for (target, title) in [
+                (Page::Appearance, "Appearance"),
+                (Page::Security, "Security"),
+                (Page::About, "About"),
+            ] {
                 if ui
                     .add(
                         egui::Button::new(title)
@@ -174,9 +184,18 @@ impl eframe::App for Settings {
                     ui.horizontal_wrapped(|ui| navigation(ui, &mut self.page))
                 });
         }
-        if self.page != previous && self.page != Page::Appearance {
+        if self.page == Page::About && self.page != previous {
             self.apply(ui.ctx(), async {
                 Ok(Update::Info(DesktopSettings::info().await?))
+            });
+        } else if self.page == Page::Security
+            && !self.state.borrow().busy
+            && (DesktopSettings::take_application_change(ui.ctx()) || self.page != previous)
+        {
+            self.apply(ui.ctx(), async {
+                Ok(Update::CapturePermissions(
+                    DesktopSettings::screen_capture_permissions().await?,
+                ))
             });
         }
         egui::CentralPanel::default()
@@ -189,6 +208,7 @@ impl eframe::App for Settings {
                         let mut choose = None;
                         let mut appearance = None;
                         let mut choose_file = false;
+                        let mut capture_change = None;
                         ui.add_enabled_ui(!state.busy, |ui| match self.page {
                             Page::Appearance => {
                                 ui.heading(egui::RichText::new("Appearance").size(20.0));
@@ -271,12 +291,54 @@ impl eframe::App for Settings {
                                         });
                                 }
                             }
+                            Page::Security => {
+                                ui.heading(egui::RichText::new("Screen capture").size(20.0));
+                                ui.weak("Allow individual apps to capture this virtual desktop.");
+                                for app in &state.capture_apps {
+                                    ui.separator();
+                                    ui.strong(&app.name);
+                                    ui.push_id(&app.app_id, |ui| {
+                                        ui.horizontal_wrapped(|ui| {
+                                            for (permission, label) in [
+                                                (ScreenCapturePermission::Ask, "Ask"),
+                                                (ScreenCapturePermission::Allow, "Allow"),
+                                                (ScreenCapturePermission::Deny, "Don't Allow"),
+                                            ] {
+                                                if ui
+                                                    .selectable_label(
+                                                        app.permission == permission,
+                                                        label,
+                                                    )
+                                                    .accessible_name(format!(
+                                                        "{label} screen capture for {}",
+                                                        app.name
+                                                    ))
+                                                    .clicked()
+                                                    && app.permission != permission
+                                                {
+                                                    capture_change =
+                                                        Some((app.app_id.clone(), permission));
+                                                }
+                                            }
+                                        });
+                                    });
+                                }
+                            }
                         });
                         if let Some(error) = &state.error {
                             ui.colored_label(ui.visuals().error_fg_color, error);
                         }
                         drop(state);
-                        if let Some(appearance) = appearance {
+                        if let Some((app_id, permission)) = capture_change {
+                            self.apply(ui.ctx(), async move {
+                                Ok(Update::CapturePermissions(
+                                    DesktopSettings::set_screen_capture_permission(
+                                        &app_id, permission,
+                                    )
+                                    .await?,
+                                ))
+                            });
+                        } else if let Some(appearance) = appearance {
                             self.apply(ui.ctx(), async move {
                                 DesktopSettings::set_appearance(appearance).await?;
                                 Ok(Update::Appearance(appearance.to_owned()))

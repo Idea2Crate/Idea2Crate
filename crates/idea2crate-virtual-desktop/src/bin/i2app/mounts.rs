@@ -1,12 +1,71 @@
 use crate::{Result, asset::Assets};
+use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OpenOptionsSyncExt};
+use cap_std::{
+    ambient_authority,
+    fs::{Dir, OpenOptions},
+};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, ErrorKind, Read},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 pub const PREFIX: &str = "files/";
+
+pub type Files = BTreeMap<String, MountedFile>;
+
+struct MountRoot {
+    directory: Dir,
+    path: PathBuf,
+}
+
+#[derive(Clone)]
+pub struct MountedFile {
+    root: Arc<MountRoot>,
+    path: PathBuf,
+}
+
+impl MountedFile {
+    pub fn source(&self) -> PathBuf {
+        self.root.path.join(&self.path)
+    }
+
+    pub fn open_live(&self) -> io::Result<File> {
+        let file = self.open_file()?;
+        if file.metadata()?.nlink() != 1 {
+            return Err(io::Error::new(
+                ErrorKind::NotFound,
+                "mounted file has multiple links",
+            ));
+        }
+        Ok(file.into_std())
+    }
+
+    fn open_file(&self) -> io::Result<cap_std::fs::File> {
+        let leaf = self.path.file_name().ok_or(ErrorKind::InvalidInput)?;
+        let mut directory = self.root.directory.try_clone()?;
+        for part in self
+            .path
+            .parent()
+            .ok_or(ErrorKind::InvalidInput)?
+            .components()
+        {
+            directory = directory.open_dir_nofollow(part.as_os_str())?;
+        }
+        let mut options = OpenOptions::new();
+        options.read(true).follow(FollowSymlinks::No).nonblock(true);
+        let file = directory.open_with(leaf, &options)?;
+        if !file.metadata()?.is_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotFound,
+                "mounted path is not a file",
+            ));
+        }
+        Ok(file)
+    }
+}
 
 #[derive(Clone)]
 pub struct FileMapping {
@@ -43,18 +102,28 @@ pub fn validate_path(path: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn collect(mappings: &[FileMapping]) -> Result<BTreeMap<String, PathBuf>> {
+pub fn collect(mappings: &[FileMapping]) -> Result<Files> {
     let mut files = BTreeMap::new();
     for mapping in mappings {
         let source = &mapping.source;
-        if fs::symlink_metadata(source)?.is_symlink() {
+        let kind = fs::symlink_metadata(source)?.file_type();
+        if kind.is_symlink() {
             return Err(format!("file source is a symbolic link: {}", source.display()).into());
         }
-        visit(
-            &source.canonicalize()?,
-            &format!("{PREFIX}{}", mapping.logical),
-            &mut files,
-        )?;
+        let source = source.canonicalize()?;
+        let name = format!("{PREFIX}{}", mapping.logical);
+        if kind.is_dir() {
+            let root = mount_root(&source)?;
+            visit(&root, &root.directory, Path::new(""), &name, &mut files)?;
+        } else if kind.is_file() {
+            let parent = source.parent().ok_or("missing mounted file directory")?;
+            let leaf = source.file_name().ok_or("missing mounted filename")?;
+            register(&mount_root(parent)?, PathBuf::from(leaf), name, &mut files)?;
+        } else {
+            return Err(
+                format!("expected a regular file or directory: {}", source.display()).into(),
+            );
+        }
     }
     for name in files.keys() {
         if parents(name).any(|parent| files.contains_key(parent)) {
@@ -64,27 +133,59 @@ pub fn collect(mappings: &[FileMapping]) -> Result<BTreeMap<String, PathBuf>> {
     Ok(files)
 }
 
-fn visit(path: &Path, name: &str, files: &mut BTreeMap<String, PathBuf>) -> Result<()> {
-    let kind = fs::symlink_metadata(path)?.file_type();
-    if kind.is_dir() {
-        for entry in fs::read_dir(path)? {
-            let entry = entry?;
-            let filename = entry.file_name();
-            let filename = filename
-                .to_str()
-                .ok_or("resource filenames must be UTF-8")?;
-            let kind = entry.file_type()?;
-            if !filename.starts_with('.') && (kind.is_dir() || kind.is_file()) {
-                validate_path(filename)?;
-                visit(&entry.path(), &format!("{name}/{filename}"), files)?;
-            }
+fn mount_root(path: &Path) -> io::Result<Arc<MountRoot>> {
+    let base = path.ancestors().last().ok_or(ErrorKind::InvalidInput)?;
+    let mut directory = Dir::open_ambient_dir(base, ambient_authority())?;
+    for part in path
+        .strip_prefix(base)
+        .map_err(|_| ErrorKind::InvalidInput)?
+        .components()
+    {
+        directory = directory.open_dir_nofollow(part.as_os_str())?;
+    }
+    Ok(Arc::new(MountRoot {
+        directory,
+        path: path.to_owned(),
+    }))
+}
+
+fn visit(
+    root: &Arc<MountRoot>,
+    directory: &Dir,
+    path: &Path,
+    name: &str,
+    files: &mut Files,
+) -> Result<()> {
+    for entry in directory.entries()? {
+        let entry = entry?;
+        let filename = entry.file_name();
+        let filename = filename
+            .to_str()
+            .ok_or("resource filenames must be UTF-8")?;
+        let kind = entry.file_type()?;
+        if filename.starts_with('.') || (!kind.is_dir() && !kind.is_file()) {
+            continue;
         }
-    } else if kind.is_file() {
-        if files.insert(name.to_owned(), path.to_owned()).is_some() {
-            return Err(format!("multiple sources for {name}").into());
+        validate_path(filename)?;
+        let child_path = path.join(filename);
+        let child_name = format!("{name}/{filename}");
+        if kind.is_dir() {
+            let child_dir = directory.open_dir_nofollow(filename)?;
+            visit(root, &child_dir, &child_path, &child_name, files)?;
+        } else {
+            register(root, child_path, child_name, files)?;
         }
-    } else {
-        return Err(format!("expected a regular file or directory: {}", path.display()).into());
+    }
+    Ok(())
+}
+
+fn register(root: &Arc<MountRoot>, path: PathBuf, name: String, files: &mut Files) -> Result<()> {
+    let mounted = MountedFile {
+        root: Arc::clone(root),
+        path,
+    };
+    if files.insert(name.clone(), mounted).is_some() {
+        return Err(format!("multiple sources for {name}").into());
     }
     Ok(())
 }
@@ -94,7 +195,7 @@ fn parents(name: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The live layer replaces packaged files at the same path and masks file/tree conflicts.
-pub fn overlay(assets: &mut Assets, files: &BTreeMap<String, PathBuf>) {
+pub fn overlay(assets: &mut Assets, files: &Files) {
     if files.is_empty() {
         return;
     }
@@ -115,27 +216,10 @@ pub fn overlay(assets: &mut Assets, files: &BTreeMap<String, PathBuf>) {
 pub fn copy(assets: &mut Assets, mappings: &[FileMapping]) -> Result<()> {
     let files = collect(mappings)?;
     overlay(assets, &files);
-    for (name, path) in files {
+    for (name, mounted) in files {
         let mut bytes = Vec::new();
-        open(&path)?.read_to_end(&mut bytes)?;
+        mounted.open_file()?.read_to_end(&mut bytes)?;
         assets.insert(name, bytes.into());
     }
     Ok(())
-}
-
-pub fn open(path: &Path) -> io::Result<File> {
-    if path.canonicalize()? != path || !fs::symlink_metadata(path)?.is_file() {
-        return Err(io::Error::new(
-            ErrorKind::NotFound,
-            "mounted file was replaced",
-        ));
-    }
-    let file = File::open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            ErrorKind::NotFound,
-            "mounted path is not a file",
-        ));
-    }
-    Ok(file)
 }

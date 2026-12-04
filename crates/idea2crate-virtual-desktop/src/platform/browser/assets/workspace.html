@@ -61,5 +61,16 @@
     <div class="actions"><button>Close</button></div>
   </form>
 </dialog>
+<dialog id="capture-permission" aria-labelledby="capture-permission-title">
+  <form method="dialog">
+    <h1 id="capture-permission-title">Allow screen capture?</h1>
+    <p id="capture-permission-message"></p>
+    <p>The app can see open windows and the wallpaper in this virtual desktop.</p>
+    <div class="actions">
+      <button value="deny" autofocus>Don't Allow</button>
+      <button value="allow">Allow</button>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="./workspace.mjs"></script>
 </html>

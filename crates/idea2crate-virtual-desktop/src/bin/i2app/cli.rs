@@ -100,13 +100,21 @@ pub struct RunOptions {
     )]
     pub apps: Vec<PathBuf>,
 
-    /// Allow a directly launched Web app to capture other virtual desktop windows
-    #[arg(long)]
-    pub screen_capture: bool,
-
     /// IPv4 or IPv6 address, or localhost
     #[arg(short, long, value_name = "ADDRESS", default_value = "127.0.0.1", value_parser = parse_bind, overrides_with = "bind")]
     bind: IpAddr,
+
+    /// Hostname or IP address used by browsers. Defaults to the connected IP.
+    #[arg(long)]
+    pub host: Option<String>,
+
+    /// PEM certificate chain trusted by the browser for the HTTPS hostname
+    #[arg(long, requires_all = ["host", "tls_key"], value_name = "PEM")]
+    pub tls_cert: Option<PathBuf>,
+
+    /// PEM private key for the HTTPS certificate
+    #[arg(long, requires_all = ["host", "tls_cert"], value_name = "PEM")]
+    pub tls_key: Option<PathBuf>,
 
     /// Listen on this port. The desktop defaults to 8080; use 0 for an unused port
     #[arg(short, long)]
@@ -127,11 +135,16 @@ fn parse_app_path(path: PathBuf) -> std::result::Result<PathBuf, &'static str> {
 }
 
 fn parse_bind(value: &str) -> std::result::Result<IpAddr, &'static str> {
-    if value == "localhost" {
+    if value.eq_ignore_ascii_case("localhost") {
         return Ok(Ipv4Addr::LOCALHOST.into());
     }
+    let value = value
+        .strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(value);
     value
-        .parse()
+        .parse::<IpAddr>()
+        .map(|address| address.to_canonical())
         .map_err(|_| "expected an IPv4 or IPv6 address, or localhost")
 }
 
@@ -191,8 +204,4 @@ pub struct PackOptions {
     /// Request permission to change desktop appearance after installation
     #[arg(long, requires = "app_id")]
     pub desktop_settings: bool,
-
-    /// Request permission to capture the virtual workspace
-    #[arg(long, requires = "app_id")]
-    pub screen_capture: bool,
 }

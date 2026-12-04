@@ -67,6 +67,11 @@ outside our scope. Reuse compatible open-source components with attribution.
 
 ## Git, checks and publication
 
+- Use [Semantic Versioning 2.0.0](https://semver.org/) for project releases.
+  Define the public compatibility contract and select the version based on
+  changes to it. Use a prerelease such as `1.0.0-alpha.1` before committing to
+  the stable contract. Published versions and their contents are immutable.
+
 - Protected branches change through pull requests. Do not push directly or
   bypass required checks, hooks or branch protections. Each PR here requires
   a human's explicit approval of its final diff in chat or GitHub after checks
