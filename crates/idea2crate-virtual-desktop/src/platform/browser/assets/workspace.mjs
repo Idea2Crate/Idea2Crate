@@ -1,4 +1,5 @@
 import {WorkspaceFiles} from './workspace-files.mjs';
+import {LocalPackages, pageToken} from './install.mjs';
 
 const byId = id => document.getElementById(id);
 const desktop = byId('desktop');
@@ -11,13 +12,13 @@ const installer = byId('install');
 const packageChooser = byId('choose-package');
 const captureDialog = byId('capture-permission');
 const activeMenu = byId('active-menu');
-const limit = 96 * 1024 * 1024;
+const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byId('version').dataset.hostApi);
+const sessionPath = `session/${pageToken()}/`;
 const apps = new Map();
 const workspaceFiles = new WorkspaceFiles();
 const running = new Map();
 const capturePermissions = new WeakMap();
 const iconUrls = new Map();
-const launching = new Map();
 const defaultWallpaper = 'tide';
 const presets = new Map([
   [defaultWallpaper, ['#23345a', '#537d97']],
@@ -35,25 +36,9 @@ let menuWindows;
 let captureSequence = 0;
 let capture = null;
 let captureRequester = null;
-let pageEnded = false;
 
 function notice(message) {
   byId('notice').textContent = message;
-}
-
-async function api(action, body, keepalive = false) {
-  const response = await fetch('./api/' + action, {method: 'POST', body, keepalive});
-  if (response.status === 204) return;
-  if (response.status === 413) throw Error('The package exceeds the 96 MiB install limit.');
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || `Desktop request failed (${response.status}).`);
-  return data;
-}
-
-async function inspect(blob) {
-  if (blob.size > limit) throw Error('The package exceeds the 96 MiB install limit.');
-  const info = await api('inspect', blob);
-  return {...info, blob};
 }
 
 function tile(app, source) {
@@ -158,7 +143,7 @@ function renderMenu() {
 }
 
 function send(guest, message) {
-  guest.frame.contentWindow?.postMessage(message, guest.origin);
+  guest.frame.contentWindow?.postMessage(message, location.origin);
 }
 
 function applicationsChanged() {
@@ -191,39 +176,23 @@ async function open(app) {
     send(existing, {type: 'show'});
     return existing;
   }
-  if (launching.has(app.app_id)) return launching.get(app.app_id);
-  const launch = start(app);
-  launching.set(app.app_id, launch);
-  try {
-    return await launch;
-  } finally {
-    launching.delete(app.app_id);
-  }
+  return start(app);
 }
 
-async function start(app) {
+function start(app) {
   const autostart = app.app_id === startupApp;
   if (autostart) delete desktop.dataset.startupError;
   try {
-    const action = app.development
-      ? `start-development/${app.app_id}`
-      : app.blob ? 'start' : `start-catalog/${app.app_id}`;
-    const {id, url} = await api(action, app.blob);
-    if (pageEnded || apps.get(app.app_id) !== app) {
-      api(`stop/${id}`, undefined, true).catch(() => {});
-      return;
-    }
-    const address = new URL(url);
+    const id = pageToken();
+    const address = new URL(app.local ? app.url : sessionPath + app.url, location.href);
     if (app.development) address.search = location.search;
     else if (new URLSearchParams(location.search).has('observe')) address.searchParams.set('observe', '');
     const frame = document.createElement('iframe');
     frame.title = app.name;
     if (autostart) frame.dataset.sandboxStartup = '';
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    // Chromium needs an explicit allowlist wildcard to delegate isolation to IPv6 app origins.
-    frame.setAttribute('allow', "cross-origin-isolated *; clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
+    frame.setAttribute('allow', "clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
     clip({frame, layers: []});
-    const guest = {app, id, frame, origin: address.origin, layers: [], filesToOpen: []};
+    const guest = {app, id, frame, layers: [], filesToOpen: []};
     guest.timeout = setTimeout(() => {
       startupFailed(guest, `${app.name} did not connect to Desktop API ${app.host_api}. Rebuild the Web entry with Virtual Desktop.`);
     }, 15000);
@@ -263,7 +232,6 @@ function close(id) {
   running.delete(id);
   clearTimeout(guest.timeout);
   guest.frame.remove();
-  api(`stop/${guest.id}`, undefined, true).catch(() => {});
   if (active === id) active = null;
   renderShortcuts();
   renderMenu();
@@ -346,6 +314,7 @@ async function uninstall(app) {
   if (!canUninstall(app) || !confirm(`Uninstall ${app.name} from this desktop?`)) return false;
   close(app.app_id);
   forgetIcon(app.app_id);
+  localPackages.forget(app);
   apps.delete(app.app_id);
   renderShortcuts();
   applicationsChanged();
@@ -542,7 +511,7 @@ async function captureWorkspace(requester, requestId) {
     const pixels = new Uint8Array(draw.getImageData(0, 0, width, height).data.buffer);
     requester.frame.contentWindow?.postMessage(
       {type: 'capture-result', id: requestId, value: {width, height, pixels, windows}},
-      requester.origin, [pixels.buffer]);
+      location.origin, [pixels.buffer]);
   } finally {
     clearTimeout(timer);
     capture = null;
@@ -550,8 +519,9 @@ async function captureWorkspace(requester, requestId) {
 }
 
 window.addEventListener('message', async event => {
+  if (event.origin !== location.origin) return;
   const guest = [...running.values()].find(candidate =>
-    event.source === candidate.frame.contentWindow && event.origin === candidate.origin);
+    event.source === candidate.frame.contentWindow);
   if (!guest || !event.data) return;
   const {type} = event.data;
   if (type === 'layers' && compatible(guest.app.host_api, event.data.api) && Array.isArray(event.data.layers)) {
@@ -606,7 +576,7 @@ async function install(blob) {
   let preview;
   try {
     notice('Checking package…');
-    const app = await inspect(blob);
+    const app = await localPackages.inspect(blob);
     const previous = apps.get(app.app_id);
     if (previous?.preinstalled) throw Error('A bundled application can only be replaced by the server operator.');
     if (previous?.hash === app.hash) {
@@ -628,8 +598,10 @@ async function install(blob) {
     installer.showModal();
     notice('');
     if (!await confirmed) return;
+    await localPackages.install(app);
     close(app.app_id);
     forgetIcon(app.app_id);
+    localPackages.forget(previous);
     apps.set(app.app_id, app);
     renderShortcuts();
     applicationsChanged();
@@ -678,10 +650,6 @@ document.querySelector('.menus').addEventListener('click', event => {
     const menu = event.target.closest('details');
     if (menu) menu.open = false;
   }
-});
-window.addEventListener('pagehide', () => {
-  pageEnded = true;
-  for (const guest of running.values()) api(`stop/${guest.id}`, undefined, true).catch(() => {});
 });
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();

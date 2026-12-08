@@ -17,7 +17,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use percent_encoding::percent_decode_str;
 use std::{
     convert::Infallible,
-    future::{Future, pending},
+    future::Future,
     io::{self, Read, Seek, SeekFrom},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     ops::Range,
@@ -36,29 +36,51 @@ const FILE_CHUNK_SIZE: u64 = 64 * 1024;
 pub type Request = hyper::Request<Incoming>;
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 pub type Response = hyper::Response<Body>;
-#[derive(Clone, Copy)]
-pub(super) struct LocalAddress(pub SocketAddr);
-
 pub async fn serve(
     assets: Assets,
     files: mounts::Files,
     address: SocketAddr,
     transport: Transport,
 ) -> Result<()> {
-    let (listener, _) = listen(address, &transport).await?;
+    let listener = listen(address, &transport).await?;
     let resources = Arc::new((assets, files));
-    serve_requests(listener, &transport, pending(), move |request| {
+    let mut connections = JoinSet::new();
+    loop {
+        let (socket, peer) = tokio::select! {
+            connection = listener.accept() => connection?,
+            _ = connections.join_next(), if !connections.is_empty() => continue,
+        };
+        let local = socket.local_addr()?;
         let resources = resources.clone();
-        async move { respond(request, &resources.0, &resources.1).await }
-    })
-    .await?;
-    Ok(())
+        let host = transport.authority(local);
+        let tls = transport.tls.clone();
+        connections.spawn(async move {
+            let respond = move |request: Request| {
+                let resources = resources.clone();
+                let matches_host = request
+                    .headers()
+                    .get(header::HOST)
+                    .is_some_and(|value| value.as_bytes() == host.as_bytes());
+                async move {
+                    if matches_host {
+                        respond(request, &resources.0, &resources.1).await
+                    } else {
+                        empty(StatusCode::FORBIDDEN)
+                    }
+                }
+            };
+            if let Some(tls) = tls {
+                if let Ok(Ok(stream)) = timeout(Duration::from_secs(10), tls.accept(socket)).await {
+                    serve_connection(stream, peer, local, respond).await;
+                }
+            } else {
+                serve_connection(socket, peer, local, respond).await;
+            }
+        });
+    }
 }
 
-pub(super) async fn listen(
-    address: SocketAddr,
-    transport: &Transport,
-) -> io::Result<(TcpListener, SocketAddr)> {
+async fn listen(address: SocketAddr, transport: &Transport) -> io::Result<TcpListener> {
     let listener = TcpListener::bind(address).await.map_err(|error| {
         let hint = if error.kind() == io::ErrorKind::AddrInUse {
             " Use --port 0 to pick a free port."
@@ -90,43 +112,7 @@ pub(super) async fn listen(
         transport.scheme(),
         transport.authority(url_address)
     );
-    Ok((listener, address))
-}
-
-pub(super) async fn serve_requests<F, Fut>(
-    listener: TcpListener,
-    transport: &Transport,
-    shutdown: impl Future<Output = ()>,
-    respond: F,
-) -> io::Result<()>
-where
-    F: Fn(Request) -> Fut + Clone + Send + 'static,
-    Fut: Future<Output = Response> + Send + 'static,
-{
-    tokio::pin!(shutdown);
-    let mut connections = JoinSet::new();
-    loop {
-        let (socket, peer) = tokio::select! {
-            () = &mut shutdown => break,
-            connection = listener.accept() => connection?,
-            _ = connections.join_next(), if !connections.is_empty() => continue,
-        };
-        let local = socket.local_addr()?;
-        let respond = respond.clone();
-        let tls = transport.tls.clone();
-        connections.spawn(async move {
-            if let Some(tls) = tls {
-                if let Ok(Ok(stream)) = timeout(Duration::from_secs(10), tls.accept(socket)).await {
-                    serve_connection(stream, peer, local, respond).await;
-                }
-            } else {
-                serve_connection(socket, peer, local, respond).await;
-            }
-        });
-    }
-    drop(listener);
-    connections.shutdown().await;
-    Ok(())
+    Ok(listener)
 }
 
 async fn serve_connection<F, Fut>(
@@ -139,16 +125,9 @@ async fn serve_connection<F, Fut>(
     Fut: Future<Output = Response> + Send + 'static,
 {
     let port = local.port();
-    let service = service_fn(move |mut request: Request| {
-        request.extensions_mut().insert(LocalAddress(local));
+    let service = service_fn(move |request: Request| {
         let method = request.method().clone();
-        let path = request.uri().path();
-        let path = if path.starts_with("/api/stop/") {
-            "/api/stop/[app]"
-        } else {
-            path
-        }
-        .to_owned();
+        let path = request.uri().path().to_owned();
         let response = respond(request);
         async move {
             let response = response.await;
@@ -166,7 +145,7 @@ async fn serve_connection<F, Fut>(
         .await;
 }
 
-pub(super) async fn respond(request: Request, assets: &Assets, files: &mounts::Files) -> Response {
+async fn respond(request: Request, assets: &Assets, files: &mounts::Files) -> Response {
     if request.method() != Method::GET && request.method() != Method::HEAD {
         return empty(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -187,6 +166,24 @@ pub(super) async fn respond(request: Request, assets: &Assets, files: &mounts::F
         }
         name
     };
+    let scoped = name
+        .strip_prefix("session/")
+        .and_then(|path| path.split_once('/'));
+    let (name, cacheable) = match scoped {
+        Some((session, app))
+            if session.len() == 32
+                && session.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && app.starts_with("apps/") =>
+        {
+            let resource = app.splitn(3, '/').nth(2).unwrap_or_default();
+            (
+                app,
+                !resource.starts_with(mounts::PREFIX)
+                    && matches!(resource.rsplit('.').next(), Some("js" | "mjs" | "wasm")),
+            )
+        }
+        _ => (name, false),
+    };
     let mime = mime_guess::from_path(name)
         .first_raw()
         .unwrap_or("application/octet-stream");
@@ -201,10 +198,10 @@ pub(super) async fn respond(request: Request, assets: &Assets, files: &mounts::F
     } else {
         return empty(StatusCode::NOT_FOUND);
     };
-    send(&request, mime, asset)
+    send(&request, mime, asset, cacheable)
 }
 
-fn send(request: &Request, mime: &str, asset: Asset) -> Response {
+fn send(request: &Request, mime: &str, asset: Asset, cacheable: bool) -> Response {
     let size = asset.len();
     let content_type = if mime.starts_with("text/") {
         format!("{mime}; charset=utf-8").into()
@@ -213,12 +210,18 @@ fn send(request: &Request, mime: &str, asset: Asset) -> Response {
     };
     let mut response = hyper::Response::builder()
         .header(header::CONTENT_TYPE, content_type.as_ref())
-        .header(header::CACHE_CONTROL, "no-store")
+        .header(
+            header::CACHE_CONTROL,
+            if cacheable {
+                "private, max-age=86400, immutable"
+            } else {
+                "no-store"
+            },
+        )
         .header(header::ACCEPT_RANGES, "bytes")
         .header("cross-origin-opener-policy", "same-origin")
         .header("cross-origin-embedder-policy", "require-corp");
     if mime == "text/html" {
-        // The workspace and each application document have distinct loopback origins.
         response = response.header("cross-origin-resource-policy", "cross-origin");
     }
     let range =

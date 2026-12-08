@@ -11,7 +11,15 @@ try {
   const page = await browser.newPage({locale: 'en-US', viewport: {width: 1280, height: 820}});
   page.setDefaultTimeout(15000);
   const errors = [];
+  const failedRequests = [];
+  const writes = [];
   page.on('pageerror', error => errors.push(String(error)));
+  page.on('response', response => {
+    if (!response.ok()) failedRequests.push([response.status(), response.url()]);
+  });
+  page.on('request', request => {
+    if (!['GET', 'HEAD'].includes(request.method())) writes.push(request.url());
+  });
   await page.goto(url);
   await page.locator('#desktop[data-ready]').waitFor();
   const dock = page.getByRole('navigation', {name: 'Dock'});
@@ -57,7 +65,12 @@ try {
     const element = await page.locator(`iframe[title="${name}"]`).elementHandle();
     const frame = await element.contentFrame();
     const app = new VirtualDesktopPage(page, {frame});
-    await app.ready();
+    try {
+      await app.ready();
+    } catch (error) {
+      console.error(name, frame.url(), await frame.locator('body').innerText(), errors, failedRequests);
+      throw error;
+    }
     await page.waitForFunction(name => document.querySelector(`iframe[title="${name}"]`).style.clipPath.startsWith('path'), name);
     return app;
   }
@@ -108,7 +121,8 @@ try {
   }
   await notesApp.control('MultilineTextInput', 'Note text').fill('Still running');
   const settingsApp = await open('System Settings');
-  assert.notEqual(new URL(notesApp.frame.url()).origin, new URL(settingsApp.frame.url()).origin);
+  assert.equal(new URL(notesApp.frame.url()).origin, new URL(url).origin);
+  assert.equal(new URL(settingsApp.frame.url()).origin, new URL(url).origin);
   await settingsApp.control('Button', 'Tide').read();
   await settingsApp.frame.waitForFunction(() => window.idea2crateVirtualDesktop.snapshot().controls.some(control =>
     control.label === 'Moss' && !control.disabled));
@@ -171,7 +185,7 @@ try {
   assert.equal(await page.locator('iframe').count(), 0, 'multiple CLI inputs wait for the user to open an app');
   const first = await open('notes');
   const second = await open('System Settings');
-  assert.notEqual(new URL(first.frame.url()).origin, new URL(second.frame.url()).origin);
+  assert.notEqual(new URL(first.frame.url()).pathname, new URL(second.frame.url()).pathname);
   assert.equal((await first.control('MultilineTextInput', 'Note text').read()).value, 'First note');
   const manager = await open('App Manager');
   await manager.frame.waitForFunction(() => window.idea2crateVirtualDesktop.snapshot().controls
@@ -213,8 +227,22 @@ try {
   await changePermission("Don't Allow screen capture for Notes", 'deny');
   await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
   await assert.rejects(capture(requestingApp), /Screen capture is blocked/);
+  const originalUrl = requestingApp.frame.url();
+  const binding = await page.request.head(new URL('virtual-desktop-notes.js', originalUrl).href);
+  assert.ok(binding.ok());
+  assert.match(binding.headers()['cache-control'], /private, max-age=\d+, immutable/);
+  const mounts = await page.request.head(new URL('mounts.json', originalUrl).href);
+  assert.equal(mounts.headers()['cache-control'], 'no-store');
+  await page.reload();
+  await page.locator('#desktop[data-ready]').waitFor();
+  const downloaded = page.waitForResponse(response =>
+    response.url().endsWith('/virtual-desktop-notes.js') && response.ok());
+  const reopened = await open('Notes');
+  await downloaded;
+  assert.notEqual(reopened.frame.url(), originalUrl, 'reload uses fresh application resource URLs');
   assert.deepEqual(errors, []);
-  console.log('PASS: package drop, window edges and drag frames, independent app origins, and fresh desktop sessions');
+  assert.deepEqual(writes, []);
+  console.log('PASS: local package drop, single-port desktop, window edges, drag frames, and fresh sessions');
 } finally {
   await browser.close();
 }

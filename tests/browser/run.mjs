@@ -31,19 +31,7 @@ function startServer(executable, args, options) {
 
 async function startApp(url) {
   const {development: [appInfo]} = await (await fetch(new URL('catalog.json', url))).json();
-  return startGuest(url, `api/start-development/${appInfo.app_id}`);
-}
-
-async function startGuest(url, entry, body) {
-  const origin = new URL(url).origin;
-  const post = (path, body) => fetch(new URL(path, url), {method: 'POST', headers: {origin}, body});
-  const response = await post(entry, body);
-  assert.ok(response.ok);
-  const app = await response.json();
-  return {
-    url: app.url,
-    stop: async () => assert.equal((await post(`api/stop/${app.id}`)).status, 204),
-  };
+  return {url: new URL(appInfo.url, url)};
 }
 
 try {
@@ -240,7 +228,9 @@ try {
     assert.match(metadata.wasm_bindgen_version, /^\d+\.\d+\.\d+/);
     assert.equal((await fetch(origin, {method: 'POST'})).status, 405);
   }
-  await Promise.all([notes, rawApp, overlaid].map(app => app.stop()));
+  for (const path of ['api/inspect', 'api/start', 'api/stop/app']) {
+    assert.equal((await fetch(new URL(path, notesUrl), {method: 'POST'})).status, 405);
+  }
   const env = {
     ...process.env,
     VIRTUAL_DESKTOP_URL: notesUrl,
@@ -284,19 +274,15 @@ try {
   const catalog = async url => (await (await fetch(new URL('catalog.json', url))).json()).packages;
   const installedWithMount = await startServer(isolated, ['-p', '0', installable[0], ...mounts], options);
   assert.deepEqual((await catalog(installedWithMount)).map(app => app.name).sort(), ['App Manager', 'Notes']);
-  const notesGuest = await startGuest(installedWithMount, 'api/start', await readFile(installable[0]));
-  const unrelatedGuest = await startGuest(installedWithMount, 'api/start', await readFile(installable[1]));
+  const appsWithMount = await catalog(installedWithMount);
+  const notesGuest = new URL(appsWithMount.find(app => app.name === 'Notes').url, installedWithMount);
+  const unrelatedGuest = new URL(appsWithMount.find(app => app.name === 'App Manager').url, installedWithMount);
   await writeFile(draftFile, 'Edited after starting the installable app');
-  assert.equal(await (await fetch(new URL('files/notes/draft.txt', notesGuest.url))).text(),
+  assert.equal(await (await fetch(new URL('files/notes/draft.txt', notesGuest))).text(),
     'Edited after starting the installable app');
-  assert.equal(await (await fetch(new URL('files/notes/keep.txt', notesGuest.url))).text(), 'Bundled sibling');
-  assert.equal((await fetch(new URL('files/notes/draft.txt', unrelatedGuest.url))).status, 404);
+  assert.equal(await (await fetch(new URL('files/notes/keep.txt', notesGuest))).text(), 'Bundled sibling');
+  assert.equal((await fetch(new URL('files/notes/draft.txt', unrelatedGuest))).status, 404);
   assert.equal(await readFile(join(overlaidSite, 'files/notes/draft.txt'), 'utf8'), 'Edited live draft');
-  await Promise.all([notesGuest.stop(), unrelatedGuest.stop()]);
-  await assert.rejects(
-    fetch(new URL('version.json', notesGuest.url), {signal: AbortSignal.timeout(2500)}),
-    {name: 'TypeError'},
-  );
 
   const explicit = await startServer(isolated, ['-p', '0', ...installable.slice(0, 2)], options);
   assert.deepEqual((await catalog(explicit)).map(app => [app.name, app.preinstalled]),

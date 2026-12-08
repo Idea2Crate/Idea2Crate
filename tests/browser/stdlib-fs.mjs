@@ -30,12 +30,7 @@ async function run(input, ...args) {
     server.once('close', code => { clearTimeout(timer); reject(Error(`i2app exited with ${code}`)); });
   });
   const {development: [app]} = await (await fetch(new URL('catalog.json', url))).json();
-  const response = await fetch(new URL(`api/start-development/${app.app_id}`, url), {
-    method: 'POST',
-    headers: {origin: new URL(url).origin},
-  });
-  assert.ok(response.ok);
-  return (await response.json()).url;
+  return {desktopUrl: url, appUrl: new URL(app.url, url)};
 }
 
 async function checkDraft(page, url, original) {
@@ -133,16 +128,17 @@ try {
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
   const page = await browser.newPage({locale: 'en-US'});
-  const liveApp = await run(wasm, '-m', `${live}:notes/draft.txt`);
-  const mountedFile = new URL('files/notes/draft.txt', liveApp);
-  await checkFileDialog(await checkDraft(page, liveApp, 'Live draft 你好'));
+  const {desktopUrl, appUrl} = await run(wasm, '-m', `${live}:notes/draft.txt`);
+  const mountedFile = new URL('files/notes/draft.txt', appUrl);
+  await checkFileDialog(await checkDraft(page, desktopUrl, 'Live draft 你好'));
   const write = await fetch(mountedFile, {method: 'PUT', body: 'Must stay in the browser'});
   assert.equal(write.status, 405);
   const original = await fetch(mountedFile);
   assert.equal(original.status, 200);
   assert.equal(await original.text(), 'Live draft 你好');
-  await checkDraft(page, liveApp, 'Live draft 你好');
-  await checkDraft(page, await run(bundle, '-m', `${live}:notes/draft.txt`), 'Live draft 你好');
+  await checkDraft(page, desktopUrl, 'Live draft 你好');
+  const packagedApp = await run(bundle, '-m', `${live}:notes/draft.txt`);
+  await checkDraft(page, packagedApp.desktopUrl, 'Live draft 你好');
   const staticOrigin = await serveSites(new Map([['demo', site], ['public', publicSite]]));
   for (const prefix of ['demo/', 'public/']) {
     const url = new URL(prefix, staticOrigin);
