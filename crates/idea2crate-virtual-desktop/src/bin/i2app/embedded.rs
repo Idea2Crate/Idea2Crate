@@ -2,6 +2,9 @@
 
 pub(super) const CLIENT: &[u8] = include_bytes!("../../platform/browser/assets/client.mjs");
 pub(super) const APP_HTML: &str = include_str!("../../platform/browser/assets/index.html");
+pub(super) const INSTALL: &[u8] = include_bytes!("../../platform/browser/assets/install.mjs");
+pub(super) const LOCAL_APP_WORKER: &[u8] =
+    include_bytes!("../../platform/browser/assets/local-app-worker.mjs");
 pub(super) const GUEST: &[u8] = include_bytes!("../../platform/browser/assets/guest.mjs");
 pub(super) const WORKSPACE_HTML: &str =
     include_str!("../../platform/browser/assets/workspace.html");

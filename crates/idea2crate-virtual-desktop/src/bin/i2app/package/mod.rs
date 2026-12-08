@@ -266,7 +266,7 @@ pub fn open_for_serve(path: &Path, bindings: &BindingOptions) -> Result<Bundle> 
     }
 }
 
-pub fn open_catalog(path: &Path) -> Result<(Asset, Bundle, InstallInfo)> {
+pub fn open_catalog(path: &Path) -> Result<(Bundle, InstallInfo)> {
     let archive = Asset::file(File::open(path)?)?;
     if archive.len() > MAX_INSTALL_BYTES {
         return Err("bundle exceeds the desktop install limit".into());
@@ -274,7 +274,7 @@ pub fn open_catalog(path: &Path) -> Result<(Asset, Bundle, InstallInfo)> {
     let (bundle, install) = read_archive(&archive, true)?;
     let info = install
         .ok_or("repackage this app with --app-id, --name, and --app-version to install it")?;
-    Ok((archive, bundle, info))
+    Ok((bundle, info))
 }
 
 pub fn is_installable(path: &Path) -> Result<bool> {
@@ -402,16 +402,6 @@ fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<Insta
         },
         install,
     ))
-}
-
-pub fn inspect_install(source: &Asset) -> Result<(Bundle, InstallInfo)> {
-    if source.len() > MAX_INSTALL_BYTES {
-        return Err("bundle exceeds the desktop install limit".into());
-    }
-    let (bundle, install) = read_archive(source, false)?;
-    let info = install
-        .ok_or("repackage this app with --app-id, --name, and --app-version to install it")?;
-    Ok((bundle, info))
 }
 
 fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {

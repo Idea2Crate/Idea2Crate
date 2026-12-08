@@ -73,12 +73,14 @@ Build the independent apps, demos and browser fixture explicitly with `-p`, or
 include them with `--workspace`. They share the workspace lockfile.
 
 Rust hooks run formatting, WASM Clippy and native CLI Clippy.
-`i2app run` shares one Tokio runtime across the desktop and its app origins.
-HTTP responses stream byte ranges from stored ZIP entries or read-only mount
-handles as clients request them. The access log goes to stderr. The desktop and
-guest listeners share the optional HTTPS certificate for network access.
-Runtime file modifications stay in the browser. The HTTP file handler accepts
-only GET and HEAD.
+`i2app run` serves the desktop and its apps from one origin on one port.
+The HTTP file handler accepts GET and HEAD and streams requested byte ranges
+from stored ZIP entries or read-only mount handles. The access log goes to
+stderr. The desktop page manages app windows, runtime file changes and locally
+installed packages in the browser. A browser reload resets that page state and
+uses fresh resource URLs. App scripts and WASM can be cached within one page.
+Local package installation uses a Service Worker on HTTPS or loopback. Run
+trusted packages because apps and the desktop share an origin.
 CI builds the Virtual Desktop CLI and WASM fixtures in release mode. It passes the raw WASM to
 `pack`, which uses the matching official `wasm-bindgen` to generate bindings in
 a temporary directory and writes one `.i2app` file per app. The browser suite
@@ -87,7 +89,7 @@ It also runs raw WASM with `wasm-bindgen` available to cover the
 local development entry point. It exports prebuilt bundles with no build tools
 and opens the static desktop under a URL prefix to verify relative asset loading.
 The installable desktop regression drops a package into the shell, launches
-Notes and System Settings on independent origins, and verifies
+Notes and System Settings on the same origin, and verifies
 appearance changes and manually installed packages reset on reload.
 Run the repository browser suite with `npm test --prefix tests/browser` after
 building those artifacts in `target/`. Keep test harness code and fixtures in

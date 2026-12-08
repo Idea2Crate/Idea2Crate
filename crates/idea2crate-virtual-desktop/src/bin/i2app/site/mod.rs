@@ -27,12 +27,10 @@ const ISOLATION_MODULE: &str = "site-isolation.mjs";
 fn application_assets(
     bundle: Bundle,
     live_files: &mounts::Files,
-    hosted: Option<(&package::Application, &str)>,
+    hosted: Option<&package::Application>,
 ) -> Result<(&'static str, Assets)> {
     let standalone_info = hosted.is_none().then(|| bundle.application()).flatten();
-    let application_info = hosted
-        .map(|(application, _)| application)
-        .or(standalone_info.as_ref());
+    let application_info = hosted.or(standalone_info.as_ref());
     let thread_paths = bundle.thread_runtime_paths();
     let mut assets = bundle.assets;
     for path in thread_paths {
@@ -67,23 +65,16 @@ fn application_assets(
             };
             format!(r#"<meta name="application-name" content="{name}">{icon}"#)
         });
-        let host = hosted.map_or_else(String::new, |(_, origin)| {
-            assets.insert(
-                "guest.mjs".into(),
-                embedded::GUEST.to_vec().into(),
-            );
-            format!(
-                "<meta name=\"sandbox-host\" content=\"{origin}\">\n\
-                 <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'\">\n\
-                 <script type=\"module\" src=\"./guest.mjs\"></script>\n"
-            )
+        let host = hosted.map_or("", |_| {
+            assets.insert("guest.mjs".into(), embedded::GUEST.to_vec().into());
+            GUEST_HOST
         });
         let html = embedded::APP_HTML;
         assets.insert(
             "application.html".into(),
             html.replace("{{APPLICATION_MODULE}}", &module)
                 .replace("{{APPLICATION_RUNTIME}}", runtime)
-                .replace("{{DESKTOP_HOST}}", &host)
+                .replace("{{DESKTOP_HOST}}", host)
                 .replace("{{APPLICATION_METADATA}}", &metadata)
                 .into_bytes()
                 .into(),
@@ -106,10 +97,40 @@ fn application_assets(
 pub(super) fn guest_assets(
     bundle: Bundle,
     app: &package::Application,
-    origin: &str,
     files: &mounts::Files,
 ) -> Result<(&'static str, Assets)> {
-    application_assets(bundle, files, Some((app, origin)))
+    application_assets(bundle, files, Some(app))
+}
+
+const GUEST_HOST: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'\">\n\
+     <script type=\"module\" src=\"./guest.mjs\"></script>\n";
+
+pub(super) fn local_install_assets() -> Assets {
+    BTreeMap::from([
+        ("install.mjs".into(), embedded::INSTALL.to_vec().into()),
+        (
+            "local-app-worker.mjs".into(),
+            embedded::LOCAL_APP_WORKER.to_vec().into(),
+        ),
+        (
+            "local-app-template.txt".into(),
+            embedded::APP_HTML
+                .replace("{{DESKTOP_HOST}}", GUEST_HOST)
+                .into_bytes()
+                .into(),
+        ),
+        ("guest.mjs".into(), embedded::GUEST.to_vec().into()),
+        ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
+        ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
+        (
+            "i2app-threads.mjs".into(),
+            embedded::THREADS.to_vec().into(),
+        ),
+        (
+            "emscripten.mjs".into(),
+            embedded::EMSCRIPTEN.to_vec().into(),
+        ),
+    ])
 }
 
 pub fn assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {

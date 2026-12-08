@@ -92,7 +92,7 @@ try {
   await page.locator('iframe[title="Notes"]').waitFor({state: 'detached'});
 
   const files = await open(page, 'Files');
-  assert.notEqual(new URL(notes.frame.url()).origin, new URL(files.frame.url()).origin);
+  assert.equal(new URL(notes.frame.url()).origin, new URL(files.frame.url()).origin);
   await (await waitControl(files, 'Button', filename)).click();
   await (await waitControl(files, 'Button', 'Open')).click();
   const reopened = await page.locator('iframe[title="Notes"]').elementHandle();

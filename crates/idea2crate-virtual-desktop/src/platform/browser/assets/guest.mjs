@@ -1,4 +1,10 @@
-const origin = document.querySelector('meta[name="sandbox-host"]').content;
+const origin = location.origin;
+// The Web entry reads this marker when it starts, including prebuilt apps.
+const host = document.createElement('meta');
+host.name = 'sandbox-host';
+host.content = origin;
+document.head.append(host);
+
 const post = data => parent.postMessage(data, origin);
 const status = document.querySelector('#status');
 new MutationObserver(() => {
