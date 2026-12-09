@@ -1,5 +1,5 @@
 //! Run the standard eframe App inside the shared browser desktop.
-use super::{AgentBridge, Reset, available_document, host::Hosted, viewports::Viewports};
+use super::{AgentBridge, Reset, available_document, viewports::Viewports};
 use crate::desktop::Desktop;
 use eframe::{App, Frame, egui};
 use std::{cell::RefCell, rc::Rc};
@@ -12,7 +12,6 @@ use web_sys::HtmlCanvasElement;
 pub struct WebApp {
     runner: eframe::WebRunner,
     bridge: Rc<RefCell<Option<AgentBridge>>>,
-    host: Rc<RefCell<Option<Hosted>>>,
 }
 
 #[wasm_bindgen]
@@ -21,7 +20,6 @@ impl WebApp {
     pub fn destroy(&self) {
         self.runner.destroy();
         self.bridge.borrow_mut().take();
-        self.host.borrow_mut().take();
     }
 
     pub fn has_panicked(&self) -> bool {
@@ -74,10 +72,8 @@ async fn launch_canvas(
     let app = WebApp {
         runner: eframe::WebRunner::new(),
         bridge: Rc::new(RefCell::new(None)),
-        host: Rc::new(RefCell::new(None)),
     };
     let bridge = app.bridge.clone();
-    let host = app.host.clone();
     app.runner
         .start(
             canvas,
@@ -85,8 +81,6 @@ async fn launch_canvas(
             Box::new(move |cc| {
                 let viewports = Viewports::install(&cc.egui_ctx);
                 let desktop = Desktop::install(&cc.egui_ctx);
-                *host.borrow_mut() = Hosted::install(&document, &cc.egui_ctx, &desktop)
-                    .map_err(|error| format!("desktop host: {error:?}"))?;
                 let instance = app_creator(cc)?;
                 *bridge.borrow_mut() = Some(
                     AgentBridge::install_for(&cc.egui_ctx, desktop.session(), reset)
@@ -121,12 +115,12 @@ async fn launch_canvas(
     Ok(app)
 }
 
-struct DesktopApp {
-    instance: Box<dyn App>,
-    desktop: Desktop,
-    viewports: Viewports,
-    title: String,
-    page_links: Option<(String, &'static str)>,
+pub(super) struct DesktopApp {
+    pub(super) instance: Box<dyn App>,
+    pub(super) desktop: Desktop,
+    pub(super) viewports: Viewports,
+    pub(super) title: String,
+    pub(super) page_links: Option<(String, &'static str)>,
 }
 
 impl App for DesktopApp {

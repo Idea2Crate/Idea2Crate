@@ -22,8 +22,9 @@ on the Virtual Desktop host, CLI, or bundled applications.
 - Build the eframe app for `wasm32-unknown-unknown`. If it uses `std::fs` or
   `std::thread`, prepare the matching Virtual Desktop sysroot and pass
   `--config "$(i2app cargo-config)"` to `cargo build`. Keep those calls in the
-  shared app code. The quick start documents the supported filesystem and thread
-  operations, including non-blocking result handling on the UI thread.
+  shared app code. The desktop runs each application's UI in its own Worker.
+  Keep long-running work on Rust background threads for responsive app windows.
+  The quick start documents the supported filesystem and thread operations.
 - Pass the raw WASM to `i2app run`, `pack`, or `export-site`. Use `run --mount`
   for live files and `pack --copy` or `export-site --copy` for distributable
   files. Mount at the same relative paths the app already reads.
@@ -48,7 +49,8 @@ release versions. Mark early releases with a prerelease suffix such as
 `-alpha.1`. The desktop protocol and package format have independent
 compatibility versions.
 
-- Build the WASM app and start it with `i2app run`. The printed URL
+- Rebuild the WASM app with the same Virtual Desktop revision as the CLI
+  and start it with `i2app run`. The printed URL
   opens the app in the generic virtual desktop. Exercise OS-specific UI on
   the relevant native platform.
 - Use `VirtualDesktopPage` from the served `/client.mjs` of the tested build.

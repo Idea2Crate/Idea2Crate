@@ -6,19 +6,13 @@ use idea2crate_virtual_desktop::web::{
 };
 use std::{cell::RefCell, future::Future, rc::Rc};
 use wasm_bindgen::prelude::*;
-use wasm_bindgen_futures::{JsFuture, js_sys::Promise, spawn_local};
+use wasm_bindgen_futures::spawn_local;
 
 const WALLPAPERS: [(&str, &str, [[u8; 3]; 2]); 3] = [
     ("tide", "Tide", [[35, 52, 90], [83, 125, 151]]),
     ("dusk", "Dusk", [[56, 40, 76], [162, 107, 128]]),
     ("moss", "Moss", [[34, 59, 55], [119, 134, 99]]),
 ];
-
-#[wasm_bindgen(module = "/wallpaper.js")]
-extern "C" {
-    #[wasm_bindgen(js_name = pickWallpaper)]
-    fn pick_wallpaper() -> Promise;
-}
 
 #[idea2crate_virtual_desktop::wasm_bindgen]
 pub fn create_app() -> eframe::AppCreator<'static> {
@@ -349,12 +343,10 @@ impl eframe::App for Settings {
                                 Ok(Update::Wallpaper(wallpaper.to_owned()))
                             });
                         } else if choose_file {
-                            let file = pick_wallpaper();
                             self.apply(ui.ctx(), async {
-                                let Some(image) = JsFuture::from(file).await?.as_string() else {
+                                let Some(image) = DesktopSettings::pick_wallpaper().await? else {
                                     return Ok(Update::Unchanged);
                                 };
-                                DesktopSettings::set_wallpaper(&image).await?;
                                 Ok(Update::Wallpaper(image))
                             });
                         }

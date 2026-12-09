@@ -4,7 +4,7 @@ const mounted = new WeakSet();
 let threaded = false;
 
 /** Initialize the app runtime. Return false if a Service Worker reload is pending. */
-export async function initializeWeb(init, wasmModule, bindingsUrl) {
+export async function initializeWeb(init, wasmModule, bindingsUrl, desktop = false) {
   const exports = WebAssembly.Module.exports(wasmModule);
   threaded = exports.some(({name}) => name === 'i2app_run_thread_v1');
   if (threaded && !globalThis.crossOriginIsolated) {
@@ -20,7 +20,7 @@ export async function initializeWeb(init, wasmModule, bindingsUrl) {
   if (threaded && WebAssembly.Module.imports(wasmModule).some(({module, name}) =>
     module === './i2app-threads.mjs' && (name === 'i2app_spawn_thread_v1' || name === 'i2app_workspace_v1'))) {
     const {configureThreads} = await import(new URL('i2app-threads.mjs', bindingsUrl));
-    configureThreads(bindingsUrl, wasmModule, wasm, mountRoot);
+    configureThreads(bindingsUrl, wasmModule, wasm, mountRoot, desktop);
   }
   const filesystem = exports.find(({name}) => /^i2app_mount_file_v\d+$/.test(name));
   if (!filesystem || mounted.has(wasm)) return true;

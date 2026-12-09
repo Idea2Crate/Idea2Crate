@@ -153,8 +153,13 @@ fn create_app() -> eframe::AppCreator<'static> {
 }
 ```
 
-属性宏接收无参数、同步的工厂函数，导出页面调用的 `start()`。
-该入口使用标准 `#canvas` 和默认的 eframe WebOptions，每个 WASM 模块声明一次。
+属性宏接收无参数、同步的工厂函数，每个 WASM 模块声明一次。
+`i2app run` 在每个应用自己的 Web Worker 中调用宏生成的入口，并把桌面上的
+`<canvas>` 交给它绘制。浏览器需支持 OffscreenCanvas 和 Worker 中的 WebGL 2。
+用旧版宏构建的应用需要重新编译，已有 `.i2app` 包需要重新打包。
+独立导出的网页通过宏生成的 `start()` 使用 eframe 的网页启动器。
+应用使用自定义渲染时，虚拟桌面 Worker 当前只提供创建阶段的 Glow 上下文，
+每帧的 `eframe::Frame` 使用 eframe 的空构造。
 原生入口可把同一个 `create_app()` 交给 `eframe::run_native`，应用初始化共用同一条路径。
 沿用项目原生入口的 eframe 特性，例如 Linux 上使用的 `x11` 或 `wayland`。
 平台专属依赖和实现由宿主入口或适配层管理。
@@ -329,16 +334,16 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
   /path/to/extracted/rust-src-1.99.0 target/share/i2app/sysroots
 ```
 
-新版线程标准库在调用 `start()` 前仅加载文件路径和大小。应用可用
+新版线程标准库在启动应用前仅加载文件路径和大小。应用可用
 `notes/draft.txt` 或 `/workspace/notes/draft.txt` 访问同一文件。
-在 Rust 工作线程中正常使用 `std::fs`，首次读取时才下载内容。
+用 `std::fs` 首次读取时才下载内容。在虚拟桌面里，应用的界面线程和 Rust 工作线程都可读。
 例如，`File::seek` 后读取一段数据时，浏览器只请求该范围。目录、存在性和大小查询
-使用挂载清单。浏览器主线程上的阻塞读取会返回 `WouldBlock`。
-挂载读取超过短暂等待时，桌面会显示正在读文件的应用名称。读取完成或应用关闭后自动消失。
+使用挂载清单。独立网页的浏览器主线程上的阻塞读取会返回 `WouldBlock`。
+虚拟桌面中，应用超过 1 秒未响应时，鼠标悬停在该应用的窗口上会显示等待光标，恢复响应后还原。
 静态托管忽略 Range 时，浏览器会接收完整响应并取出所需范围。
 
 首次修改挂载文件时，需要保留的字节复制到当前应用的内存副本。清空文件后覆盖写入时直接
-使用空副本。重新打开应用或刷新页面会丢弃副本。服务器端的文件始终只读。
+使用空副本。同一桌面中的应用共享其工作区，刷新页面会丢弃副本。服务器端的文件始终只读。
 使用旧标准库或 `--single-threaded` 构建的应用继续在启动时加载文件内容。
 启用按需读取需用新版线程标准库重新构建，应用代码沿用已有的 Rust 工作线程和文件接口。
 文件使用 UTF-8 路径，支持常规文件和目录操作，链接、文件锁和时间戳不受支持。
@@ -348,10 +353,9 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
 配套标准库默认支持 `std::thread::spawn` 和 `std::thread::Builder::spawn`，调用时会启动 Web Worker。
 线程共享同一应用的 Wasm 内存和挂载文件系统。应用入口及业务代码沿用普通 Rust 写法。
 
-- 浏览器的 UI 线程不能等待未完成的任务。用通道的 `try_recv` 接收结果，或者在
-  `JoinHandle::is_finished` 返回 true 后调用 `join`。在 Worker 内可以等待另一个 Worker。
-- 在 Worker 内使用 `sleep`、`park`、阻塞接收和可能争用的锁。UI 线程只执行非阻塞操作，
-  需要等待子任务的 `thread::scope` 放在 Worker 内。DOM 操作留在 UI 线程。
+- 在虚拟桌面里，应用的界面也由 Worker 执行。耗时操作仍宜交给 Rust 工作线程，以保持该应用窗口响应。
+  独立网页的浏览器主线程上，用通道的 `try_recv` 接收结果，或者在
+  `JoinHandle::is_finished` 返回 true 后调用 `join`。
 - 线程构建使用共享内存和 `panic=abort`。Worker 启动失败或崩溃时，浏览器丢弃该应用实例，
   刷新页面可重新打开应用。
 - `i2app run` 自带浏览器隔离所需的 HTTP 响应头。`i2app export-site` 默认附带
@@ -504,18 +508,17 @@ const app = new VirtualDesktopPage(page);
 await app.ready();
 await app.control('TextInput', 'Title').fill('Next idea');
 await app.control('Button', 'Save').click();
-await app.frame.waitForFunction(() =>
-  window.idea2crateVirtualDesktop.snapshot().controls.some(control => control.label === 'Saved: Next idea'));
+await app.waitForSnapshot(state => state.controls.some(control => control.label === 'Saved: Next idea'));
 ```
 
 `ready()` 自动连接虚拟桌面的应用窗口。页面刷新或重新打开窗口后，同一个客户端再次调用
-`ready()` 即可。自定义宿主可以显式传入 `{frame}`。
-客户端通过顶层页面发送鼠标和键盘输入，从应用 iframe 读取 egui 的状态。
+`ready()` 即可。当桌面有多个应用时，传入 `{canvas: selector}` 定位应用画布。
+客户端通过页面发送鼠标和键盘输入，通过应用画布读取 egui 状态。
 `ready()` 会区分首帧超时和应用报告的启动错误。
 自定义启动页可在 `#status` 上设置 `data-startup-error`，
 将失败阶段或诊断信息传给客户端。
 支持指针观测时，客户端会先移动鼠标并核对 egui 的悬停结果。控件被遮挡时会报错，鼠标不会按下。
-`fill()` 点击后还会确认目标文本控件获得焦点，再发送修改文字的按键。旧 WASM 仍可使用坐标操作和焦点检查。
+`fill()` 点击后还会确认目标文本控件获得焦点，再发送修改文字的按键。
 
 使用 `VirtualDesktopPage` 操作桌面图标、应用窗口和 egui 控件。
 关闭主窗口后，可以点击同名桌面图标恢复。
@@ -526,7 +529,7 @@ await app.frame.waitForFunction(() =>
 `{window: 'Project brief'}` 限定范围。输入通过浏览器鼠标和键盘发送，
 观察桥接没有业务数据修改方法；未启用的重置接口不会出现。
 
-标准文本复制／剪切／粘贴使用实例内存，不读取系统剪贴板。协议 v1 使用 egui 点；
+标准文本复制／剪切／粘贴使用实例内存。控件坐标使用 egui 点；
 Canvas 不应有 CSS 变换或边框。`ready` 表示 egui 已产生输出，业务异步状态须另行等待。
 通用桌面用于开发阶段的快速回归。最终验收应在相应平台的虚拟机或实体机进行，
 验证应用实际使用的系统权限、窗口管理、全局快捷键、屏幕采集和系统剪贴板。

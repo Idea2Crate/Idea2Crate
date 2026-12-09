@@ -5,7 +5,6 @@ pub(super) const APP_HTML: &str = include_str!("../../platform/browser/assets/in
 pub(super) const INSTALL: &[u8] = include_bytes!("../../platform/browser/assets/install.mjs");
 pub(super) const LOCAL_APP_WORKER: &[u8] =
     include_bytes!("../../platform/browser/assets/local-app-worker.mjs");
-pub(super) const GUEST: &[u8] = include_bytes!("../../platform/browser/assets/guest.mjs");
 pub(super) const WORKSPACE_HTML: &str =
     include_str!("../../platform/browser/assets/workspace.html");
 pub(super) const WORKSPACE: &[u8] = include_bytes!("../../platform/browser/assets/workspace.mjs");
@@ -19,5 +18,9 @@ pub(super) const THREADS: &[u8] = include_bytes!("../../platform/browser/assets/
 pub(super) const EMSCRIPTEN: &[u8] = include_bytes!("../../platform/browser/assets/emscripten.mjs");
 pub(super) const LAUNCH: &[u8] = include_bytes!("../../platform/browser/assets/launch.mjs");
 pub(super) const MOUNTS: &[u8] = include_bytes!("../../platform/browser/assets/mounts.mjs");
+pub(super) const APP_WORKER: &[u8] = include_bytes!("../../platform/browser/assets/app-worker.mjs");
+pub(super) const APP_HOST: &[u8] = include_bytes!("../../platform/browser/assets/app-host.mjs");
+pub(super) const APP_INPUT: &[u8] = include_bytes!("../../platform/browser/assets/app-input.mjs");
+pub(super) const WALLPAPER: &[u8] = include_bytes!("../../platform/browser/assets/wallpaper.mjs");
 pub(super) const SITE_ISOLATION: &[u8] =
     include_bytes!("../../platform/browser/assets/site-isolation.mjs");

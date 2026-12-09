@@ -51,7 +51,7 @@ impl GuestApp {
 
     fn index(self, assets: &mut Assets, files: &mut mounts::Files) -> Result<String> {
         let prefix = format!("apps/{}/", self.app.app_id);
-        let (entry, resources) = site::guest_assets(self.bundle, &self.app, &self.files)?;
+        let resources = site::guest_assets(self.bundle, &self.files)?;
         assets.extend(
             resources
                 .into_iter()
@@ -62,7 +62,7 @@ impl GuestApp {
                 .into_iter()
                 .map(|(name, file)| (format!("{prefix}{name}"), file)),
         );
-        Ok(format!("{prefix}{entry}"))
+        Ok(prefix)
     }
 }
 

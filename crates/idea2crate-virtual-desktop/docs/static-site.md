@@ -7,9 +7,8 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `index.html` | 站点入口，通过 iframe 加载应用页面，并将站点 URL 的查询参数传给它。 |
+| `index.html` | 站点入口。生成的独立应用页直接包含画布。已有站点和带名称的演示页则跳转到 `site/index.html`，保留查询参数。 |
 | `site-isolation.mjs` | 静态站点的 Service Worker，仅在导出目录的 URL 范围内补充跨源隔离响应头。 |
-| `application.html` | Virtual Desktop 为 WASM 或 JS 入口生成的应用页，提供 `<canvas>`，加载应用的 JS 模块。 |
 | `launch.mjs` | 保留 `start()` 返回的应用实例，显示启动错误，在页面离开时释放实例。 |
 | `client.mjs` | Agent 和自动化测试可导入 `VirtualDesktopPage`，观察控件并发送浏览器输入。 |
 | `app.js`、`app_bg.wasm` | 普通 `wasm-bindgen` 构建的 JS 绑定和 WASM。绑定附带的 `app_bg.js` 和 `snippets/` 保留原相对路径。 |
@@ -25,10 +24,10 @@
 
 ## 浏览器加载顺序
 
-1. 浏览器打开 `index.html`。页面已经处于跨源隔离时，直接在 iframe 中加载应用页。
-   否则，浏览器注册导出的 Service Worker 并在接管后自动重载一次，再加载应用页。
+1. 浏览器打开 `index.html`。需要跨源隔离时，浏览器注册导出的 Service Worker，
+   并在接管后自动重载一次。
    Worker 的作用域是导出目录，例如 GitHub Pages 的 `/repository/`。应用和桌面的会话数据保存在页面内存。
-2. `application.html` 导入 `launch.mjs` 和应用 JS。普通 WASM 由 `wasm-bindgen`
+2. 应用页导入 `launch.mjs` 和应用 JS。普通 WASM 由 `wasm-bindgen`
    初始化。使用新版线程标准库的 Web 应用在 `start()` 前仅加载挂载清单。
    Rust 工作线程首次读取时从 `files/` 请求所需字节范围。静态服务器可返回完整文件作为回退。
    旧版或单线程标准库在启动时下载挂载内容。应用修改挂载文件时使用当前实例的内存副本，

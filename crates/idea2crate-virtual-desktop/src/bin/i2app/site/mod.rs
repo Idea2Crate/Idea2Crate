@@ -24,13 +24,7 @@ pub(super) const URL_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 const ISOLATION_MODULE: &str = "site-isolation.mjs";
 
-fn application_assets(
-    bundle: Bundle,
-    live_files: &mounts::Files,
-    hosted: Option<&package::Application>,
-) -> Result<(&'static str, Assets)> {
-    let standalone_info = hosted.is_none().then(|| bundle.application()).flatten();
-    let application_info = hosted.or(standalone_info.as_ref());
+fn runtime_assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
     let thread_paths = bundle.thread_runtime_paths();
     let mut assets = bundle.assets;
     for path in thread_paths {
@@ -39,44 +33,12 @@ fn application_assets(
     mounts::overlay(&mut assets, live_files);
     let manifest = mounts::manifest(&assets, &mounts::Files::new(), "")?;
     assets.insert(mounts::MANIFEST.into(), manifest);
-    let runtime = if bundle.runtime.is_web() {
-        "web"
-    } else {
+    if !bundle.runtime.is_web() {
         assets.insert(
             "emscripten.mjs".into(),
             embedded::EMSCRIPTEN.to_vec().into(),
         );
-        "emscripten"
-    };
-    let application = if bundle.entry == SITE_INDEX {
-        SITE_INDEX
-    } else {
-        let module = utf8_percent_encode(&bundle.entry, URL_COMPONENT).to_string();
-        let metadata = application_info.map_or_else(String::new, |info| {
-            let name = page::escape(&info.name);
-            let icon = if info.icon.is_some() {
-                "\n<link rel=\"icon\" href=\"./icon.png\">"
-            } else {
-                ""
-            };
-            format!(r#"<meta name="application-name" content="{name}">{icon}"#)
-        });
-        let host = hosted.map_or("", |_| {
-            assets.insert("guest.mjs".into(), embedded::GUEST.to_vec().into());
-            GUEST_HOST
-        });
-        let html = embedded::APP_HTML;
-        assets.insert(
-            "application.html".into(),
-            html.replace("{{APPLICATION_MODULE}}", &module)
-                .replace("{{APPLICATION_RUNTIME}}", runtime)
-                .replace("{{DESKTOP_HOST}}", host)
-                .replace("{{APPLICATION_METADATA}}", &metadata)
-                .into_bytes()
-                .into(),
-        );
-        "application.html"
-    };
+    }
     assets.extend([
         ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
         ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
@@ -87,44 +49,40 @@ fn application_assets(
                 .into(),
         ),
     ]);
-    Ok((application, assets))
+    Ok(assets)
 }
 
-pub(super) fn guest_assets(
-    bundle: Bundle,
-    app: &package::Application,
-    files: &mounts::Files,
-) -> Result<(&'static str, Assets)> {
-    application_assets(bundle, files, Some(app))
+pub(super) fn guest_assets(bundle: Bundle, files: &mounts::Files) -> Result<Assets> {
+    if !bundle.runtime.is_web() {
+        return Err("the virtual desktop requires a wasm-bindgen WebAssembly app".into());
+    }
+    let mut assets = runtime_assets(bundle, files)?;
+    assets.insert(
+        "app-worker.mjs".into(),
+        embedded::APP_WORKER.to_vec().into(),
+    );
+    Ok(assets)
 }
-
-const GUEST_HOST: &str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'\">\n\
-     <script type=\"module\" src=\"./guest.mjs\"></script>\n";
 
 pub(super) fn local_install_assets() -> Assets {
     BTreeMap::from([
         ("install.mjs".into(), embedded::INSTALL.to_vec().into()),
         (
+            "app-worker.mjs".into(),
+            embedded::APP_WORKER.to_vec().into(),
+        ),
+        ("app-host.mjs".into(), embedded::APP_HOST.to_vec().into()),
+        ("app-input.mjs".into(), embedded::APP_INPUT.to_vec().into()),
+        ("wallpaper.mjs".into(), embedded::WALLPAPER.to_vec().into()),
+        (
             "local-app-worker.mjs".into(),
             embedded::LOCAL_APP_WORKER.to_vec().into(),
         ),
-        (
-            "local-app-template.txt".into(),
-            embedded::APP_HTML
-                .replace("{{DESKTOP_HOST}}", GUEST_HOST)
-                .into_bytes()
-                .into(),
-        ),
-        ("guest.mjs".into(), embedded::GUEST.to_vec().into()),
         ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
         ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
         (
             "i2app-threads.mjs".into(),
             embedded::THREADS.to_vec().into(),
-        ),
-        (
-            "emscripten.mjs".into(),
-            embedded::EMSCRIPTEN.to_vec().into(),
         ),
     ])
 }
@@ -138,7 +96,31 @@ fn desktop_assets(
     live_files: &mounts::Files,
     service_worker: bool,
 ) -> Result<Assets> {
-    let (application, mut assets) = application_assets(bundle, live_files, None)?;
+    let site = bundle.entry == SITE_INDEX;
+    let mut index = if site {
+        embedded::DESKTOP_HTML.to_owned()
+    } else {
+        let entry = utf8_percent_encode(&bundle.entry, URL_COMPONENT).to_string();
+        let metadata = bundle.application().map_or_else(String::new, |info| {
+            let name = page::escape(&info.name);
+            let icon = if info.icon.is_some() {
+                "\n<link rel=\"icon\" href=\"./icon.png\">"
+            } else {
+                ""
+            };
+            format!(r#"<meta name="application-name" content="{name}">{icon}"#)
+        });
+        let runtime = if bundle.runtime.is_web() {
+            "web"
+        } else {
+            "emscripten"
+        };
+        embedded::APP_HTML
+            .replace("{{APPLICATION_MODULE}}", &entry)
+            .replace("{{APPLICATION_RUNTIME}}", runtime)
+            .replace("{{APPLICATION_METADATA}}", &metadata)
+    };
+    let mut assets = runtime_assets(bundle, live_files)?;
     let isolation = if service_worker {
         assets.insert(
             ISOLATION_MODULE.into(),
@@ -148,13 +130,11 @@ fn desktop_assets(
     } else {
         ""
     };
-    let html = embedded::DESKTOP_HTML;
-    let index = html
-        .replace("{{APPLICATION_ENTRY}}", application)
-        .replace("{{ISOLATION_MODULE}}", isolation)
-        .into_bytes();
+    if site {
+        index = index.replace("{{ISOLATION_MODULE}}", isolation);
+    }
     assets.extend([
-        ("index.html".into(), index.into()),
+        ("index.html".into(), index.into_bytes().into()),
         ("client.mjs".into(), embedded::CLIENT.to_vec().into()),
     ]);
     Ok(assets)

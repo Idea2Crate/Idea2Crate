@@ -41,7 +41,7 @@ zip = { version = "9.7", optional = true, default-features = false }
 wasm-bindgen = { version = "0.2.129", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "HtmlCanvasElement", "KeyboardEvent", "ClipboardEvent"] }
+web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "HtmlCanvasElement", "KeyboardEvent", "ClipboardEvent", "OffscreenCanvas", "WebGl2RenderingContext"] }
 eframe = { version = "0.37.0", optional = true, default-features = false, features = ["glow", "default_fonts"] }
 
 [[bin]]

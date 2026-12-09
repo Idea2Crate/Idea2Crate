@@ -3,17 +3,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Idea2Crate Virtual Desktop</title>
-<style>
-  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
-  iframe { display: block; width: 100%; height: 100%; border: 0; }
-</style>
-<body data-app-entry="{{APPLICATION_ENTRY}}" data-isolation-module="{{ISOLATION_MODULE}}">
-<noscript><iframe title="Application help" src="./{{APPLICATION_ENTRY}}"></iframe></noscript>
+<body data-isolation-module="{{ISOLATION_MODULE}}">
+<a id="site" href="./site/index.html">Open application</a>
 <script type="module">
   window.addEventListener('pageshow', event => {
     if (event.persisted) location.reload();
   });
-  const {appEntry, isolationModule} = document.body.dataset;
+  const {isolationModule} = document.body.dataset;
   let reloading = false;
   if (isolationModule && !crossOriginIsolated) {
     try {
@@ -24,12 +20,9 @@
     }
   }
   if (!reloading) {
-    const frame = document.createElement('iframe');
-    frame.title = 'Idea2Crate Virtual Desktop';
-    const source = new URL('./' + appEntry, location.href);
+    const source = new URL(document.querySelector('#site').href);
     source.search = location.search;
-    frame.src = source.href;
-    document.body.append(frame);
+    location.replace(source);
   }
 </script>
 </body>

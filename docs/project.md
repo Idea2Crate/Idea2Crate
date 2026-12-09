@@ -59,10 +59,14 @@ System Settings, Task Manager, App Manager and Files use the permission-gated
 desktop API from their own installable packages. Files uses the same directory
 listing as the Notes picker. To open a file, the desktop sends the selected
 workspace path to Notes as egui file input. Notes opens it using standard Rust I/O.
-The desktop document owns the writable workspace.
+The desktop document owns the writable workspace and window composition. Each
+app runs its Rust UI on a dedicated Worker and draws into an OffscreenCanvas
+transferred from the desktop. The page owns browser input and monitors each
+app for stalls. App Workers schedule frames on demand.
 Package and command-line mounts use app-local copy-on-write. The threaded
-standard library starts with a manifest of mount paths and sizes. Ordinary
-Rust worker threads read the requested byte ranges without blocking the UI.
+standard library starts with a manifest of mount paths and sizes. Reads on an
+app's UI Worker or a Rust background thread fetch only the requested byte
+ranges while the desktop and other apps keep responding.
 The HTTP host reads live file sizes when it serves a mount manifest.
 The `apps/` directory next to a built `i2app` executable contains preinstallable
 packages. The workspace's `apps/` directory contains application source.
@@ -104,7 +108,8 @@ With the threaded Notes and Files bundles installed in the CLI's adjacent `apps/
 directory, run `node tests/browser/shared-files.mjs URL` against `i2app run` to check
 cross-app file opening, Notes windows, vertical resizing, tab isolation, refresh
 and the absence of HTTP file writes.
-The launcher draws one desktop for all App factories and forwards the App lifecycle hooks.
+Desktop windows and standalone pages reuse the same App factory, observation
+protocol and viewport rendering.
 Build and run commands live in the crate's [quick start](../crates/idea2crate-virtual-desktop/docs/quick-start.md).
 Keep the browser library independent of consumers, including their manifests,
 native services and build commands. Dependents select their own compatible egui

@@ -1,4 +1,4 @@
-//! Transport used by the ordinary launcher when the desktop owns the page.
+//! App-side commands and requests for the desktop host.
 use crate::desktop::{CapturedDesktop, Desktop};
 use eframe::egui;
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
@@ -11,7 +11,6 @@ use std::{
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Document, MessageEvent, Window};
 
 const SYSTEM_APPEARANCE: &str = "virtual-desktop-system-appearance";
 const OPEN_FILES: &str = "virtual-desktop-open-files";
@@ -58,105 +57,65 @@ fn value(object: &JsValue, key: &str) -> Option<String> {
         .as_string()
 }
 
-fn parent(window: &Window) -> Option<Window> {
-    window.parent().ok().flatten()
-}
-
-pub(super) struct Hosted {
-    window: Window,
-    message: Closure<dyn Fn(MessageEvent)>,
-}
-
-impl Hosted {
-    pub(super) fn install(
-        document: &Document,
-        ctx: &egui::Context,
-        desktop: &Desktop,
-    ) -> Result<Option<Self>, JsValue> {
-        let Some(origin) = document
-            .query_selector("meta[name='sandbox-host']")?
-            .and_then(|element| element.get_attribute("content"))
-        else {
-            return Ok(None);
-        };
-        let window = web_sys::window().ok_or("no hosted window")?;
-        let ctx_for_input = ctx.clone();
-        let desktop_for_input = desktop.clone();
-        let source = origin.clone();
-        let message = Closure::new(move |event: MessageEvent| {
-            if event.origin() != source {
-                return;
-            }
-            match value(&event.data(), "type").as_deref() {
-                Some("show") => {
-                    super::viewports::focus_from_desktop(&ctx_for_input, None);
-                    desktop_for_input.show_main_window(&ctx_for_input);
-                }
-                Some("focus") => {
-                    if let Some(id) = value(&event.data(), "window").and_then(|id| id.parse().ok())
-                    {
-                        super::viewports::focus_from_desktop(&ctx_for_input, Some(id));
-                        Desktop::activate_window(&ctx_for_input, id);
-                    }
-                }
-                Some("applications-changed") => {
-                    ctx_for_input.data_mut(|data| {
-                        data.insert_temp(egui::Id::unique("desktop-applications-changed"), true);
-                    });
-                    ctx_for_input.request_repaint();
-                }
-                Some("open-file") => {
-                    if let Some(path) = value(&event.data(), "path") {
-                        ctx_for_input.data_mut(|data| {
-                            data.get_temp_mut_or_default::<Vec<egui::DroppedFileHandle>>(
-                                egui::Id::unique(OPEN_FILES),
-                            )
-                            .push(Arc::new(WorkspaceFile(path.into())));
-                        });
-                        ctx_for_input.request_repaint();
-                    }
-                }
-                Some("system-appearance") => {
-                    let theme = match value(&event.data(), "theme").as_deref() {
-                        Some("light") => egui::Theme::Light,
-                        Some("dark") => egui::Theme::Dark,
-                        _ => return,
-                    };
-                    ctx_for_input.data_mut(|data| {
-                        data.insert_temp(egui::Id::unique(SYSTEM_APPEARANCE), theme);
-                    });
-                    ctx_for_input.request_repaint();
-                }
-                Some("render-capture") => {
-                    if let Some(id) = value(&event.data(), "id") {
-                        let origin = source.clone();
-                        ctx_for_input
-                            .request_screenshot(move |pixels| send_pixels(&origin, &id, &pixels));
-                    }
-                }
-                _ => {}
-            }
-        });
-        window.add_event_listener_with_callback("message", message.as_ref().unchecked_ref())?;
-        if let Some(parent) = parent(&window) {
-            let ready = Object::new();
-            Reflect::set(&ready, &"type".into(), &"appearance-ready".into())?;
-            let _ = parent.post_message(&ready, &origin);
+pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
+    match value(data, "type").as_deref() {
+        Some("show") => {
+            super::viewports::focus_from_desktop(ctx, None);
+            desktop.show_main_window(ctx);
         }
-        desktop.set_hosted();
-        ctx.add_plugin(HostOutput {
-            desktop: desktop.clone(),
-            origin,
-            last: String::new(),
-        });
-        Ok(Some(Self { window, message }))
+        Some("focus") => {
+            if let Some(id) = value(data, "window").and_then(|id| id.parse().ok()) {
+                super::viewports::focus_from_desktop(ctx, Some(id));
+                Desktop::activate_window(ctx, id);
+            }
+        }
+        Some("applications-changed") => {
+            ctx.data_mut(|state| {
+                state.insert_temp(egui::Id::unique("desktop-applications-changed"), true)
+            });
+            ctx.request_repaint();
+        }
+        Some("open-file") => {
+            if let Some(path) = value(data, "path") {
+                ctx.data_mut(|state| {
+                    state
+                        .get_temp_mut_or_default::<Vec<egui::DroppedFileHandle>>(egui::Id::unique(
+                            OPEN_FILES,
+                        ))
+                        .push(Arc::new(WorkspaceFile(path.into())));
+                });
+                ctx.request_repaint();
+            }
+        }
+        Some("system-appearance") => {
+            let theme = match value(data, "theme").as_deref() {
+                Some("light") => egui::Theme::Light,
+                Some("dark") => egui::Theme::Dark,
+                _ => return,
+            };
+            ctx.data_mut(|state| state.insert_temp(egui::Id::unique(SYSTEM_APPEARANCE), theme));
+            ctx.request_repaint();
+        }
+        Some("render-capture") => {
+            if let Some(id) = value(data, "id") {
+                ctx.request_screenshot(move |image| {
+                    let _ = post(&capture_message(&id, &image));
+                });
+            }
+        }
+        _ => {}
     }
 }
 
-fn send_pixels(origin: &str, id: &str, image: &egui::ColorImage) {
-    let Some(parent) = web_sys::window().and_then(|window| parent(&window)) else {
-        return;
-    };
+fn post(message: &JsValue) -> Result<(), JsValue> {
+    let global = js_sys::global();
+    Reflect::get(&global, &"postMessage".into())?
+        .dyn_into::<Function>()?
+        .call1(&global, message)?;
+    Ok(())
+}
+
+pub(super) fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
     let bytes = image
         .as_raw()
         .as_chunks::<4>()
@@ -178,7 +137,7 @@ fn send_pixels(origin: &str, id: &str, image: &egui::ColorImage) {
     ] {
         let _ = Reflect::set(&message, &JsValue::from_str(name), &value);
     }
-    let _ = parent.post_message(&message, origin);
+    message
 }
 
 pub(crate) fn capture_workspace(ctx: &egui::Context, sender: SyncSender<CapturedDesktop>) {
@@ -193,9 +152,9 @@ pub(crate) fn capture_workspace(ctx: &egui::Context, sender: SyncSender<Captured
 }
 
 async fn receive_workspace(ctx: &egui::Context) -> Result<CapturedDesktop, JsValue> {
-    let window = web_sys::window().ok_or("no hosted window")?;
+    let global = js_sys::global();
     let bridge =
-        Reflect::get(window.as_ref(), &"sandboxCaptureDesktop".into())?.dyn_into::<Function>()?;
+        Reflect::get(global.as_ref(), &"sandboxCaptureDesktop".into())?.dyn_into::<Function>()?;
     let result = JsFuture::from(Promise::resolve(&bridge.call0(&JsValue::UNDEFINED)?)).await?;
     let dimension = |key: &str| -> Option<usize> {
         let value = Reflect::get(&result, &JsValue::from_str(key))
@@ -233,25 +192,7 @@ async fn receive_workspace(ctx: &egui::Context) -> Result<CapturedDesktop, JsVal
     })
 }
 
-impl Drop for Hosted {
-    fn drop(&mut self) {
-        let _ = self
-            .window
-            .remove_event_listener_with_callback("message", self.message.as_ref().unchecked_ref());
-    }
-}
-
-struct HostOutput {
-    desktop: Desktop,
-    origin: String,
-    last: String,
-}
-
-fn publish_icon(
-    parent: &Window,
-    origin: &str,
-    icon: Option<&egui::IconData>,
-) -> Result<(), JsValue> {
+pub(super) fn publish_icon(icon: Option<&egui::IconData>) -> Result<(), JsValue> {
     let message = Object::new();
     Reflect::set(&message, &"type".into(), &"app-icon".into())?;
     if let Some(icon) = icon {
@@ -271,49 +212,7 @@ fn publish_icon(
             &Uint8Array::from(icon.rgba.as_slice()),
         )?;
     }
-    parent.post_message(&message, origin)
-}
-
-impl egui::plugin::Plugin for HostOutput {
-    fn debug_name(&self) -> &'static str {
-        "sandbox-desktop-composition"
-    }
-
-    fn output_hook(&mut self, ctx: &egui::Context, output: &mut egui::FullOutput) {
-        if super::viewports::drawing_child(ctx) {
-            return;
-        }
-        let Some(parent) = web_sys::window().and_then(|window| parent(&window)) else {
-            return;
-        };
-        if let Some(root) = output.viewport_output.get_mut(&egui::ViewportId::ROOT) {
-            let mut latest = None;
-            root.commands.retain(|command| {
-                if let egui::ViewportCommand::Icon(icon) = command {
-                    latest = Some(icon.clone());
-                    return false;
-                }
-                true
-            });
-            if let Some(icon) = latest {
-                let _ = publish_icon(&parent, &self.origin, icon.as_deref());
-            }
-        }
-        let layers = self.desktop.composition_layers(ctx);
-        let message = serde_json::json!({
-            "type": "layers",
-            "layers": layers,
-            "api": crate::DESKTOP_API_VERSION,
-        });
-        let text = message.to_string();
-        if text == self.last {
-            return;
-        }
-        self.last = text;
-        if let Ok(message) = js_sys::JSON::parse(&self.last) {
-            let _ = parent.post_message(&message, &self.origin);
-        }
-    }
+    post(&message)
 }
 
 /// Desktop appearance for apps granted the desktop-settings permission.
@@ -379,6 +278,11 @@ impl DesktopSettings {
             .map(|_| ())
     }
 
+    pub async fn pick_wallpaper() -> Result<Option<String>, JsValue> {
+        let selected = Self::request("pick-wallpaper", None).await?;
+        Ok((!selected.is_empty()).then_some(selected))
+    }
+
     /// Read the current session appearance: system, light or dark.
     pub async fn appearance() -> Result<String, JsValue> {
         Self::request("appearance", None).await
@@ -442,8 +346,7 @@ impl DesktopSettings {
     }
 
     async fn request(action: &str, value: Option<&str>) -> Result<String, JsValue> {
-        let window = web_sys::window().ok_or("desktop settings are unavailable")?;
-        let bridge = Reflect::get(window.as_ref(), &"sandboxDesktopSettings".into())?
+        let bridge = Reflect::get(&js_sys::global(), &"sandboxDesktopSettings".into())?
             .dyn_into::<Function>()
             .map_err(|_| {
                 JsValue::from_str("desktop settings are available in the virtual desktop")

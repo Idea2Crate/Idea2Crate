@@ -33,9 +33,8 @@ async function run(input, ...args) {
   return {desktopUrl: url, appUrl: new URL(app.url, url)};
 }
 
-async function checkDraft(page, url, original, {slowRead = false} = {}) {
+async function checkDraft(page, url, original) {
   const reads = [];
-  const stalled = Promise.withResolvers();
   function record(request) {
     if (new URL(request.url()).pathname.endsWith('/files/notes/draft.txt')) {
       reads.push(request.headers().range);
@@ -50,22 +49,8 @@ async function checkDraft(page, url, original, {slowRead = false} = {}) {
     const open = app.control('Button', 'Reopen saved');
     await waitForControl(app, 'Button', 'Reopen saved');
     assert.deepEqual(reads, [], 'startup and metadata checks only read the manifest');
-    const notice = page.locator('#slow-reads');
-    if (slowRead) {
-      await page.route('**/files/notes/draft.txt', async route => {
-        await stalled.promise;
-        await route.continue();
-      }, {times: 1});
-    }
     await open.click();
-    if (slowRead) {
-      await notice.waitFor();
-      const frame = await app.frame.frameElement();
-      assert.ok((await notice.innerText()).includes(await frame.getAttribute('title')));
-      stalled.resolve();
-    }
     await waitForControl(app, 'MultilineTextInput', 'Note text', original);
-    if (slowRead) await notice.waitFor({state: 'hidden'});
     assert.equal((await title.read()).value, original);
     assert.deepEqual(reads, [`bytes=0-${Buffer.byteLength(original) - 1}`]);
     await title.fill('Written by std::fs');
@@ -78,14 +63,13 @@ async function checkDraft(page, url, original, {slowRead = false} = {}) {
     assert.equal(reads.length, 1, 'overwrite and reopen use the browser copy');
     return app;
   } finally {
-    stalled.resolve();
     page.off('request', record);
   }
 }
 
 async function waitForControl(app, role, label, value) {
-  await app.frame.waitForFunction(([role, label, value]) => window.idea2crateVirtualDesktop.snapshot()
-    .controls.some(control => control.role === role && control.label === label && !control.disabled
+  await app.waitForSnapshot((state, [role, label, value]) => state.controls
+    .some(control => control.role === role && control.label === label && !control.disabled
       && (value === null || control.value === value)), [role, label, value ?? null]);
   await app.settle();
 }
@@ -160,7 +144,7 @@ try {
   const page = await browser.newPage({locale: 'en-US'});
   const {desktopUrl, appUrl} = await run(wasm, '-m', `${live}:notes/draft.txt`);
   const mountedFile = new URL('files/notes/draft.txt', appUrl);
-  await checkFileDialog(await checkDraft(page, desktopUrl, 'Live draft 你好', {slowRead: true}));
+  await checkFileDialog(await checkDraft(page, desktopUrl, 'Live draft 你好'));
   const write = await fetch(mountedFile, {method: 'PUT', body: 'Must stay in the browser'});
   assert.equal(write.status, 405);
   const original = await fetch(mountedFile);

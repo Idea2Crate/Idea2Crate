@@ -234,7 +234,6 @@ try {
   const env = {
     ...process.env,
     VIRTUAL_DESKTOP_URL: notesUrl,
-    LAUNCHER_URL: notesUrl,
     CLI_FAILURE_URL: failureUrl,
     RAW_WASM_URL: rawWasmUrl,
     SITE_URL: siteUrl,

@@ -19,6 +19,7 @@ pub use idea2crate_virtual_desktop_macros::wasm_bindgen;
 #[doc(hidden)]
 pub mod __private {
     pub use crate::web::startup::launch_from_page;
+    pub use crate::web::worker_app::WorkerApp;
     pub use {js_sys, wasm_bindgen, wasm_bindgen_futures};
 }
 

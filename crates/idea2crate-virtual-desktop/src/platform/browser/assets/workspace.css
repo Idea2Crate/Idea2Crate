@@ -62,21 +62,18 @@ details[open] > summary, summary:hover { background: #273754; }
   content: ''; position: absolute; bottom: 2px; left: calc(50% - 2px);
   width: 4px; height: 3px; background: #b8d1ff; border-radius: 2px;
 }
-/* Keep transparent guest canvases when the desktop appearance changes. */
-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.app-surface { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+canvas.app-surface:focus { outline: none; }
+.app-ime { position: fixed; width: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
 #version {
   position: absolute; bottom: 12px; right: 14px; padding: 5px 8px; border-radius: 7px;
   color: #e6efff; background: #1626419e; font-size: 12px;
 }
-#notifications {
-  position: absolute; z-index: 2147483647; bottom: 10px; left: 12px; max-width: 70%;
-  display: grid; gap: 4px; justify-items: start; pointer-events: none;
-}
-#notifications p {
-  margin: 0; padding: 6px 9px;
+#notice {
+  position: absolute; z-index: 2147483647; bottom: 10px; left: 12px; max-width: 70%; margin: 0; padding: 6px 9px;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
 }
-#notifications p:empty { display: none; }
+#notice:empty { display: none; }
 dialog {
   width: min(410px, calc(100% - 24px)); padding: 20px; background: var(--surface);
   color: var(--ink); border: 1px solid var(--line); border-radius: 13px;

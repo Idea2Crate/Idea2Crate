@@ -163,7 +163,7 @@ impl egui::plugin::Plugin for Observer {
                 return;
             }
             self.0.0.lock().clipboard_events.clear();
-            // A minimized iframe can miss the browser's pointer-up event.
+            // A minimized app can miss the browser's pointer-up event.
             // Cancel the old gesture without delivering an artificial click.
             let canceled = ctx.input_mut(|previous| {
                 if !previous.pointer.any_down() {

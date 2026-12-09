@@ -1,9 +1,12 @@
 import {WorkspaceFiles} from './workspace-files.mjs';
 import {LocalPackages, pageToken} from './install.mjs';
+import {startApp} from './app-host.mjs';
+import {pickWallpaper} from './wallpaper.mjs';
 
 const byId = id => document.getElementById(id);
 const desktop = byId('desktop');
 const startupApp = desktop.dataset.sandboxAutostart;
+const observe = new URLSearchParams(location.search).has('observe');
 const backdrop = byId('wallpaper');
 const dock = byId('dock');
 const icons = byId('icons');
@@ -39,13 +42,6 @@ let captureRequester = null;
 
 function notice(message) {
   byId('notice').textContent = message;
-}
-
-function showSlowReads() {
-  const names = [...running.values()].filter(guest => guest.slowRead).map(guest => guest.app.name);
-  byId('slow-reads').textContent = names.length
-    ? `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} reading files…`
-    : '';
 }
 
 function tile(app, source) {
@@ -149,8 +145,8 @@ function renderMenu() {
   }));
 }
 
-function send(guest, message) {
-  guest.frame.contentWindow?.postMessage(message, location.origin);
+function send(guest, message, transfer) {
+  guest.controller.send(message, transfer);
 }
 
 function applicationsChanged() {
@@ -160,10 +156,10 @@ function applicationsChanged() {
 }
 
 function activate(guest) {
-  if (active !== guest.app.app_id || guest.frame.hidden) {
-    const restored = guest.frame.hidden;
-    guest.frame.style.zIndex = String(++nextLayer);
-    guest.frame.hidden = false;
+  if (active !== guest.app.app_id || guest.surface.hidden) {
+    const restored = guest.surface.hidden;
+    guest.surface.style.zIndex = String(++nextLayer);
+    guest.surface.hidden = false;
     active = guest.app.app_id;
     renderMenu();
     if (restored) applicationsChanged();
@@ -186,26 +182,33 @@ async function open(app) {
   return start(app);
 }
 
-function start(app) {
+function start(app, generation = 0) {
   const autostart = app.app_id === startupApp;
   if (autostart) delete desktop.dataset.startupError;
   try {
     const id = pageToken();
     const address = new URL(app.local ? app.url : sessionPath + app.url, location.href);
-    if (app.development) address.search = location.search;
-    else if (new URLSearchParams(location.search).has('observe')) address.searchParams.set('observe', '');
-    const frame = document.createElement('iframe');
-    frame.title = app.name;
-    if (autostart) frame.dataset.sandboxStartup = '';
-    frame.setAttribute('allow', "clipboard-read 'none'; clipboard-write 'none'; camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'");
-    clip({frame, layers: []});
-    const guest = {app, id, frame, layers: [], filesToOpen: []};
+    const surface = document.createElement('canvas');
+    surface.title = app.name;
+    surface.className = 'app-surface';
+    if (autostart) surface.id = 'canvas';
+    const guest = {app, id, surface, layers: [], filesToOpen: []};
+    clip(guest);
     guest.timeout = setTimeout(() => {
       startupFailed(guest, `${app.name} did not connect to Desktop API ${app.host_api}. Rebuild the Web entry with Virtual Desktop.`);
     }, 15000);
     running.set(app.app_id, guest);
-    frame.src = address.href;
-    desktop.append(frame);
+    desktop.append(surface);
+    guest.controller = startApp(surface, address, data => receiveGuest(guest, data), {
+      observe, generation,
+      reset: () => {
+        if (running.get(app.app_id) !== guest) throw Error('Application is closed');
+        close(app.app_id);
+        start(app, generation + 1);
+        return generation + 1;
+      },
+      workspace: (...args) => workspaceFiles.call(id, ...args),
+    });
     activate(guest);
     renderShortcuts();
     applicationsChanged();
@@ -237,9 +240,9 @@ function close(id) {
   capture?.frames.get(guest.id)?.reject(Error('A window closed during desktop capture.'));
   workspaceFiles.closeGuest(guest.id);
   running.delete(id);
-  if (guest.slowRead) showSlowReads();
   clearTimeout(guest.timeout);
-  guest.frame.remove();
+  guest.controller.close();
+  guest.surface.remove();
   if (active === id) active = null;
   renderShortcuts();
   renderMenu();
@@ -249,9 +252,8 @@ function close(id) {
 function clip(guest) {
   const path = guest.layers.map(({rect: [left, top, right, bottom]}) =>
     `M${left} ${top}H${right}V${bottom}H${left}Z`).join(' ');
-  // A zero-area cross-origin frame is paint-throttled by the browser.
-  guest.frame.style.clipPath = path ? `path("${path}")` : 'inset(49%)';
-  guest.frame.style.pointerEvents = path ? 'auto' : 'none';
+  guest.surface.style.clipPath = path ? `path("${path}")` : 'inset(50%)';
+  guest.surface.style.pointerEvents = path ? 'auto' : 'none';
 }
 
 function validWallpaper(value) {
@@ -351,6 +353,13 @@ async function desktopSetting(guest, action, value) {
         displayWallpaper(value);
       }
       return wallpaper;
+    case 'pick-wallpaper': {
+      const image = await pickWallpaper();
+      if (!image) return '';
+      if (!validWallpaper(image)) throw Error('Choose a PNG, JPEG or WebP image up to 2 MiB.');
+      if (running.get(guest.app.app_id) === guest) displayWallpaper(image);
+      return image;
+    }
     case 'appearance':
       if (value !== undefined) {
         if (!['system', 'light', 'dark'].includes(value)) throw Error('Unknown appearance.');
@@ -370,7 +379,7 @@ async function desktopSetting(guest, action, value) {
     case 'tasks':
       return JSON.stringify([...running.values()].map(guest => ({
         app_id: guest.app.app_id, name: guest.app.name,
-        windows: guest.layers.filter(layer => layer.window).length, minimized: guest.frame.hidden,
+        windows: guest.layers.filter(layer => layer.window).length, minimized: guest.surface.hidden,
       })));
     case 'screen-capture-permissions': {
       if (!guest.app.preinstalled || guest.app.app_id !== 'org.idea2crate.settings') {
@@ -471,8 +480,8 @@ async function captureWorkspace(requester, requestId) {
   const frames = new Map();
   capture = {id, frames};
   const guests = [...running.values()].filter(guest =>
-    !guest.frame.hidden && guest.layers.length)
-    .sort((left, right) => Number(left.frame.style.zIndex) - Number(right.frame.style.zIndex));
+    !guest.surface.hidden && guest.layers.length)
+    .sort((left, right) => Number(left.surface.style.zIndex) - Number(right.surface.style.zIndex));
   const visible = guests.map(guest => ({layers: guest.layers, guest}));
   const cssWidth = desktop.clientWidth;
   const cssHeight = desktop.clientHeight;
@@ -517,50 +526,37 @@ async function captureWorkspace(requester, requestId) {
       return layer.window && validRect(rect) ? [rect] : [];
     }));
     const pixels = new Uint8Array(draw.getImageData(0, 0, width, height).data.buffer);
-    requester.frame.contentWindow?.postMessage(
-      {type: 'capture-result', id: requestId, value: {width, height, pixels, windows}},
-      location.origin, [pixels.buffer]);
+    send(requester, {type: 'capture-result', id: requestId, value: {width, height, pixels, windows}},
+      [pixels.buffer]);
   } finally {
     clearTimeout(timer);
     capture = null;
   }
 }
 
-window.addEventListener('message', async event => {
-  if (event.origin !== location.origin) return;
-  const guest = [...running.values()].find(candidate =>
-    event.source === candidate.frame.contentWindow);
-  if (!guest || !event.data) return;
-  const {type} = event.data;
-  if (type === 'layers' && compatible(guest.app.host_api, event.data.api) && Array.isArray(event.data.layers)) {
+async function receiveGuest(guest, data) {
+  if (!data || running.get(guest.app.app_id) !== guest) return;
+  const {type} = data;
+  if (type === 'layers' && compatible(guest.app.host_api, data.api) && Array.isArray(data.layers)) {
     clearTimeout(guest.timeout);
     guest.ready = true;
     for (const path of guest.filesToOpen.splice(0)) send(guest, {type: 'open-file', path});
     const windows = guest.layers.filter(layer => layer.window).length;
-    guest.layers = event.data.layers.slice(0, 128).filter(layer => validRect(layer?.rect));
+    guest.layers = data.layers.slice(0, 128).filter(layer => validRect(layer?.rect));
     clip(guest);
-    if (guest.app.app_id === startupApp) guest.frame.dataset.ready = '';
+    if (guest.app.app_id === startupApp) guest.surface.dataset.ready = '';
     if (active === guest.app.app_id) renderMenu();
     if (guest.layers.filter(layer => layer.window).length !== windows) applicationsChanged();
   } else if (type === 'appearance-ready') {
-    if (captureRequester === guest) captureDialog.close();
-    workspaceFiles.closeGuest(guest.id);
-    if (guest.slowRead) {
-      guest.slowRead = false;
-      showSlowReads();
-    }
     applyAppearance(guest);
-  } else if (type === 'slow-mount-read') {
-    guest.slowRead = event.data.pending === true;
-    showSlowReads();
   } else if (type === 'activate') {
     activate(guest);
   } else if (type === 'app-icon') {
-    setGuestIcon(guest, event.data);
+    setGuestIcon(guest, data);
   } else if (type === 'startup-error') {
-    startupFailed(guest, `${guest.app.name}: ${String(event.data.message).slice(0, 350)}`);
+    startupFailed(guest, `${guest.app.name}: ${String(data.message).slice(0, 350)}`);
   } else if (type === 'settings') {
-    const {id, action, value} = event.data;
+    const {id, action, value} = data;
     const outcome = {type: 'settings-result', id};
     try {
       outcome.value = await desktopSetting(guest, action, value);
@@ -568,22 +564,18 @@ window.addEventListener('message', async event => {
       outcome.error = error.message;
     }
     send(guest, outcome);
-  } else if (type === 'workspace-files') {
-    const {id, operation, handle, value, data} = event.data;
-    send(guest, {type: 'workspace-files-result', id,
-      value: workspaceFiles.call(guest.id, operation, handle, value, data)});
   } else if (type === 'capture') {
     try {
-      await captureWorkspace(guest, event.data.id);
+      await captureWorkspace(guest, data.id);
     } catch (error) {
-      send(guest, {type: 'capture-result', id: event.data.id, error: error.message});
+      send(guest, {type: 'capture-result', id: data.id, error: error.message});
     }
   } else if (type === 'capture-frame') {
-    captureFrame(guest, event.data);
-  } else if (type === 'install' && event.data.file instanceof File) {
-    install(event.data.file);
+    captureFrame(guest, data);
+  } else if (type === 'install' && data.file instanceof File) {
+    install(data.file);
   }
-});
+}
 
 async function install(blob) {
   if (!blob || pending || !('ready' in desktop.dataset)) return;
@@ -647,7 +639,7 @@ document.addEventListener('drop', event => {
 byId('version').onclick = () => byId('about').showModal();
 byId('minimize').onclick = () => {
   const guest = running.get(active);
-  if (guest) guest.frame.hidden = true;
+  if (guest) guest.surface.hidden = true;
   active = null;
   renderMenu();
   applicationsChanged();

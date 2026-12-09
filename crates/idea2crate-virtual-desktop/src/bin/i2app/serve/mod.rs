@@ -43,7 +43,7 @@ async fn run_apps(options: RunOptions) -> Result<()> {
             continue;
         }
         let bundle = package::open_for_serve(path, &options.bindings).map_err(open_error)?;
-        if bundle.entry == package::SITE_INDEX {
+        if bundle.entry == package::SITE_INDEX || !bundle.runtime.is_web() {
             if !single {
                 return Err("multiple apps require Web apps on the desktop".into());
             }

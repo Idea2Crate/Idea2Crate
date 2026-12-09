@@ -1,7 +1,6 @@
 const limit = 96 * 1024 * 1024;
 const decoder = new TextDecoder('utf-8', {fatal: true});
-const runtimeFiles = new Set(['guest.mjs', 'launch.mjs', 'mounts.mjs',
-  'i2app-threads.mjs', 'emscripten.mjs']);
+const runtimeFiles = new Set(['launch.mjs', 'mounts.mjs', 'i2app-threads.mjs', 'app-worker.mjs']);
 
 export function pageToken() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -86,9 +85,9 @@ export class LocalPackages {
       throw Error(`Requires Desktop API ${host_api}.`);
     }
     if (typeof entry !== 'string' || !/^[^/\\]+\.js$/.test(entry) || !files.has(entry) ||
-      !['web', 'emscripten'].includes(runtime)) throw Error('Invalid application entry.');
+      runtime !== 'web') throw Error('The desktop requires a wasm-bindgen application.');
     const stem = entry.slice(0, -3);
-    const wasmFile = stem + (runtime === 'web' ? '_bg.wasm' : '.wasm');
+    const wasmFile = stem + '_bg.wasm';
     const wasm = await read(wasmFile);
     if (!wasm || (await wasm.slice(0, 8).text()) !== '\0asm\x01\0\0\0') {
       throw Error('The package is missing its WebAssembly module.');
@@ -100,8 +99,7 @@ export class LocalPackages {
     }
     const allowed = new Set(['version.json', entry, wasmFile, stem + '_bg.js']);
     if (iconFile) allowed.add(icon);
-    if (runtime === 'web') allowed.add('i2app-threads.mjs');
-    else allowed.add(stem + '.data');
+    allowed.add('i2app-threads.mjs');
     const mounts = Object.create(null);
     for (const [file, {length}] of files) {
       if (file.startsWith('files/')) mounts[file.slice(6)] = length;
@@ -113,7 +111,7 @@ export class LocalPackages {
       byte => byte.toString(16).padStart(2, '0')).join('');
     const icon_png = iconFile && new Uint8Array(await iconFile.arrayBuffer());
     return {app_id, name, app_version, host_api, desktop_settings: app.desktop_settings === true,
-      local: {name, entry, runtime, mounts, read}, hash, icon_png};
+      local: {mounts, read}, hash, icon_png};
   }
 
   async install(app) {
@@ -125,7 +123,7 @@ export class LocalPackages {
     const key = pageToken();
     this.#packages.set(key, app.local);
     app.packageKey = key;
-    app.url = `local-apps/${owner}/${key}/application.html`;
+    app.url = `local-apps/${owner}/${key}/`;
   }
 
   forget(app) {
@@ -163,17 +161,7 @@ export class LocalPackages {
     try {
       let file = null;
       if (app) {
-        if (name === 'application.html') {
-          const template = await this.#asset('local-app-template.txt');
-          const entry = encodeURIComponent(app.entry).replaceAll("'", '%27');
-          const metadata = document.createElement('meta');
-          metadata.name = 'application-name';
-          metadata.content = app.name;
-          file = new Blob([(await template.text())
-            .replace('{{APPLICATION_MODULE}}', entry)
-            .replace('{{APPLICATION_RUNTIME}}', app.runtime)
-            .replace('{{APPLICATION_METADATA}}', () => metadata.outerHTML)], {type: 'text/html'});
-        } else if (name === 'mounts.json') {
+        if (name === 'mounts.json') {
           file = new Blob([JSON.stringify(app.mounts)], {type: 'application/json'});
         } else if (runtimeFiles.has(name)) {
           file = await this.#asset(name);
