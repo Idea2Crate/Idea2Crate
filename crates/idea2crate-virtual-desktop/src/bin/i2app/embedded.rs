@@ -10,6 +10,7 @@ pub(super) const WORKSPACE_HTML: &str =
 pub(super) const WORKSPACE: &[u8] = include_bytes!("../../platform/browser/assets/workspace.mjs");
 pub(super) const WORKSPACE_FILES: &[u8] =
     include_bytes!("../../platform/browser/assets/workspace-files.mjs");
+pub(super) const CLIPBOARD: &[u8] = include_bytes!("../../platform/browser/assets/clipboard.mjs");
 pub(super) const WORKSPACE_STYLE: &[u8] =
     include_bytes!("../../platform/browser/assets/workspace.css");
 pub(super) const DESKTOP_HTML: &str = include_str!("../../platform/browser/assets/desktop.html");

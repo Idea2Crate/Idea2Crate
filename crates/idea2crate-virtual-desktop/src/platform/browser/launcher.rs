@@ -79,13 +79,6 @@ async fn launch_canvas(
             canvas,
             options,
             Box::new(move |cc| {
-                let viewports = Viewports::install(&cc.egui_ctx);
-                let desktop = Desktop::install(&cc.egui_ctx);
-                let instance = app_creator(cc)?;
-                *bridge.borrow_mut() = Some(
-                    AgentBridge::install_for(&cc.egui_ctx, desktop.session(), reset)
-                        .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
-                );
                 let title = document
                     .query_selector("meta[name='application-name']")
                     .ok()
@@ -102,13 +95,13 @@ async fn launch_canvas(
                     };
                     Some((label, target))
                 });
-                Ok(Box::new(DesktopApp {
-                    instance,
-                    desktop,
-                    viewports,
-                    title,
-                    page_links,
-                }))
+                let mut app = DesktopApp::new(cc, app_creator, title, |_| {})?;
+                app.page_links = page_links;
+                *bridge.borrow_mut() = Some(
+                    AgentBridge::install_for(&cc.egui_ctx, app.desktop.session(), reset)
+                        .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
+                );
+                Ok(Box::new(app))
             }),
         )
         .await?;
@@ -116,11 +109,32 @@ async fn launch_canvas(
 }
 
 pub(super) struct DesktopApp {
-    pub(super) instance: Box<dyn App>,
+    instance: Box<dyn App>,
     pub(super) desktop: Desktop,
     pub(super) viewports: Viewports,
-    pub(super) title: String,
-    pub(super) page_links: Option<(String, &'static str)>,
+    title: String,
+    page_links: Option<(String, &'static str)>,
+}
+
+impl DesktopApp {
+    pub(super) fn new(
+        creation: &eframe::CreationContext<'_>,
+        app_creator: eframe::AppCreator<'static>,
+        title: String,
+        configure: impl FnOnce(&Desktop),
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        // Compose child viewports before the observer reads the finished frame.
+        let viewports = Viewports::install(&creation.egui_ctx);
+        let desktop = Desktop::install(&creation.egui_ctx);
+        configure(&desktop);
+        Ok(Self {
+            instance: app_creator(creation)?,
+            desktop,
+            viewports,
+            title,
+            page_links: None,
+        })
+    }
 }
 
 impl App for DesktopApp {

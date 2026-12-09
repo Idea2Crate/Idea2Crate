@@ -2,6 +2,7 @@
 import {compileWasm, initializeWeb} from './launch.mjs';
 
 let app;
+let size;
 let lastLayers;
 let animation;
 let timer;
@@ -66,7 +67,8 @@ self.onmessage = async ({data}) => {
   try {
     switch (data.type) {
       case 'start': {
-        const {canvas, bindingsUrl, wasmUrl, title, size, generation, observe} = data;
+        const {canvas, bindingsUrl, wasmUrl, title, generation, observe} = data;
+        size = data.size;
         const [{default: init, start_worker}, module] = await Promise.all([
           import(bindingsUrl), compileWasm(wasmUrl),
         ]);
@@ -77,7 +79,10 @@ self.onmessage = async ({data}) => {
         postMessage({type: 'appearance-ready'});
         break;
       }
-      case 'resize': app?.resize(...data.size); break;
+      case 'resize':
+        size = data.size;
+        app?.resize(...size);
+        break;
       case 'pointer': app?.pointer(data.kind, data.x, data.y, data.button, data.modifiers); break;
       case 'wheel': app?.wheel(data.x, data.y, data.mode, data.modifiers); break;
       case 'keyboard': app?.keyboard(data.key, data.pressed, data.repeat, data.modifiers); break;
@@ -85,6 +90,7 @@ self.onmessage = async ({data}) => {
       case 'ime': app?.ime(data.phase, data.text); break;
       case 'focused': app?.focused(data.focused); break;
       case 'clipboard': app?.clipboard(data.operation); break;
+      case 'paste': app?.paste(data.value, data.viewport); break;
       case 'probe': postMessage({type: 'probe-reply', id: data.id}); return;
       case 'repaint': repaint(data.delay); return;
       case 'capture-result':

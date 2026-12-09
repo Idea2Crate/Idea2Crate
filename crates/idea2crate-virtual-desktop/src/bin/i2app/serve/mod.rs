@@ -38,11 +38,11 @@ async fn run_apps(options: RunOptions) -> Result<()> {
     let mut development = Vec::new();
     for path in &options.apps {
         let open_error = |error| format!("could not open {}: {error}", path.display());
-        if package::is_installable(path).map_err(open_error)? {
-            packages.push(path.clone());
+        let bundle = package::open_for_serve(path, &options.bindings).map_err(open_error)?;
+        if bundle.install.is_some() {
+            packages.push(bundle);
             continue;
         }
-        let bundle = package::open_for_serve(path, &options.bindings).map_err(open_error)?;
         if bundle.entry == package::SITE_INDEX || !bundle.runtime.is_web() {
             if !single {
                 return Err("multiple apps require Web apps on the desktop".into());
@@ -63,11 +63,12 @@ async fn run_apps(options: RunOptions) -> Result<()> {
         8080
     };
     desktop::serve(
-        &packages,
+        packages,
         development,
         files,
         options.address(default_port),
         transport,
+        options.no_system_clipboard,
     )
     .await
 }

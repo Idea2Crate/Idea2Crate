@@ -224,26 +224,27 @@ impl egui::plugin::Plugin for Observer {
         input.events.extend(clipboard);
     }
     fn output_hook(&mut self, ctx: &Context, output: &mut egui::FullOutput) {
-        let mut state = self.0.0.lock();
-        // Copy commands stay in this instance's memory clipboard.
+        let mut clipboard = None;
         output.platform_output.commands.retain_mut(|command| {
             match command {
                 egui::OutputCommand::CopyText(text) => {
-                    state.text = Some(std::mem::take(text));
-                    state.image = None;
+                    clipboard = Some(Clipboard::Text(std::mem::take(text)));
                 }
                 egui::OutputCommand::CopyImage(image) => {
-                    state.image = Some(Arc::new(std::mem::take(image)));
-                    state.text = None;
+                    clipboard = Some(Clipboard::Image(Arc::new(std::mem::take(image))));
                 }
                 _ => return true,
             }
             false
         });
+        if let Some(clipboard) = clipboard {
+            self.0.set_clipboard(Some(clipboard));
+        }
         #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
         if crate::web::viewports::drawing_child(ctx) {
             return;
         }
+        let mut state = self.0.0.lock();
         if let Some(tree) = &output.platform_output.accesskit_update {
             let parents = tree
                 .nodes
@@ -359,11 +360,11 @@ impl egui::plugin::Plugin for Observer {
         if let Some(pointer) = crate::web::viewports::pointer(ctx) {
             state.snapshot.pointer = Some(pointer);
         }
-        state.snapshot.clipboard_image_size = state
-            .image
-            .as_ref()
-            .map(|image| [image.width(), image.height()]);
-        state.snapshot.clipboard_has_text = state.text.is_some();
+        state.snapshot.clipboard_image_size = match &state.clipboard {
+            Some(Clipboard::Image(image)) => Some([image.width(), image.height()]),
+            _ => None,
+        };
+        state.snapshot.clipboard_has_text = matches!(state.clipboard, Some(Clipboard::Text(_)));
         state.snapshot.ready = true;
     }
 }

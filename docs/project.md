@@ -59,7 +59,7 @@ System Settings, Task Manager, App Manager and Files use the permission-gated
 desktop API from their own installable packages. Files uses the same directory
 listing as the Notes picker. To open a file, the desktop sends the selected
 workspace path to Notes as egui file input. Notes opens it using standard Rust I/O.
-The desktop document owns the writable workspace and window composition. Each
+The desktop document owns the writable workspace, clipboard and window composition. Each
 app runs its Rust UI on a dedicated Worker and draws into an OffscreenCanvas
 transferred from the desktop. The page owns browser input and monitors each
 app for stalls. App Workers schedule frames on demand.

@@ -93,6 +93,10 @@ pub struct RunOptions {
     #[arg(short = 'm', long = "mount", value_name = "SOURCE:LOGICAL_PATH", value_parser = FileMapping::parse)]
     pub mounts: Vec<FileMapping>,
 
+    /// Start each desktop page with clipboard sharing limited to that page
+    #[arg(long)]
+    pub no_system_clipboard: bool,
+
     /// One or more .i2app packages, or a single .wasm or .js input
     #[arg(
         value_name = "APP",

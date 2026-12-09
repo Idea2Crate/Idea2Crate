@@ -11,7 +11,8 @@ const empty = await mkdtemp(join(tmpdir(), 'virtual-desktop-test-'));
 const servers = [];
 
 function startServer(executable, args, options) {
-  const app = spawn(executable, ['run', ...args], {...options, stdio: ['ignore', 'pipe', 'pipe']});
+  const app = spawn(executable, ['run', '--no-system-clipboard', ...args],
+    {...options, stdio: ['ignore', 'pipe', 'pipe']});
   const closed = new Promise(resolve => app.once('close', resolve));
   servers.push({app, closed});
   let diagnostics = '';

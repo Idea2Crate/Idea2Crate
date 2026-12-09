@@ -1,5 +1,8 @@
 //! App-side commands and requests for the desktop host.
-use crate::desktop::{CapturedDesktop, Desktop};
+use crate::{
+    BrowserSession, Clipboard,
+    desktop::{CapturedDesktop, Desktop},
+};
 use eframe::egui;
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use serde::Serialize;
@@ -115,7 +118,7 @@ fn post(message: &JsValue) -> Result<(), JsValue> {
     Ok(())
 }
 
-pub(super) fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
+fn image_message(image: &egui::ColorImage) -> Object {
     let bytes = image
         .as_raw()
         .as_chunks::<4>()
@@ -129,8 +132,6 @@ pub(super) fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
     let pixels = Uint8Array::from(bytes.as_slice());
     let message = Object::new();
     for (name, value) in [
-        ("type", JsValue::from_str("capture-frame")),
-        ("id", JsValue::from_str(id)),
         ("width", JsValue::from_f64(image.width() as f64)),
         ("height", JsValue::from_f64(image.height() as f64)),
         ("pixels", pixels.into()),
@@ -138,6 +139,65 @@ pub(super) fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
         let _ = Reflect::set(&message, &JsValue::from_str(name), &value);
     }
     message
+}
+
+fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
+    let message = image_message(image);
+    let _ = Reflect::set(&message, &"type".into(), &"capture-frame".into());
+    let _ = Reflect::set(&message, &"id".into(), &id.into());
+    message
+}
+
+pub(crate) fn write_clipboard(clipboard: Option<&Clipboard>) -> Result<(), JsValue> {
+    let value = match clipboard {
+        Some(Clipboard::Text(text)) => JsValue::from_str(text),
+        Some(Clipboard::Image(image)) => image_message(image).into(),
+        None => JsValue::NULL,
+    };
+    let message = Object::new();
+    Reflect::set(&message, &"type".into(), &"clipboard-write".into())?;
+    Reflect::set(&message, &"value".into(), &value)?;
+    post(&message)
+}
+
+pub(super) fn request_paste(
+    session: &BrowserSession,
+    viewport: egui::ViewportId,
+) -> Option<egui::Event> {
+    if !session.0.lock().hosted {
+        return session.paste_event();
+    }
+    let message = Object::new();
+    let _ = Reflect::set(&message, &"type".into(), &"clipboard-read".into());
+    let _ = Reflect::set(
+        &message,
+        &"viewport".into(),
+        &viewport.0.value().to_string().into(),
+    );
+    let _ = post(&message);
+    None
+}
+
+pub(super) fn paste_event(value: JsValue) -> Option<egui::Event> {
+    if let Some(text) = value.as_string() {
+        return Some(egui::Event::Paste(text));
+    }
+    let dimension = |key: &str| {
+        let value = Reflect::get(&value, &key.into()).ok()?.as_f64()?;
+        (value >= 1.0 && value <= u32::MAX as f64 && value.fract() == 0.0).then_some(value as usize)
+    };
+    let size = [dimension("width")?, dimension("height")?];
+    let pixels = Reflect::get(&value, &"pixels".into())
+        .ok()?
+        .dyn_into::<Uint8Array>()
+        .ok()?;
+    let length = size[0].checked_mul(size[1])?.checked_mul(4)?;
+    (length == pixels.length() as usize).then(|| {
+        egui::Event::PasteImage(Arc::new(egui::ColorImage::from_rgba_unmultiplied(
+            size,
+            &pixels.to_vec(),
+        )))
+    })
 }
 
 pub(crate) fn capture_workspace(ctx: &egui::Context, sender: SyncSender<CapturedDesktop>) {
@@ -258,6 +318,22 @@ pub struct ScreenCaptureApplication {
 }
 
 impl DesktopSettings {
+    /// Read the page's system clipboard setting, if supported by the browser.
+    pub async fn system_clipboard() -> Result<Option<bool>, JsValue> {
+        let value = Self::request("system-clipboard", None).await?;
+        Ok(value.parse().ok())
+    }
+
+    /// Connect or disconnect the page from the system clipboard.
+    pub async fn set_system_clipboard(connected: bool) -> Result<Option<bool>, JsValue> {
+        let value = Self::request(
+            "system-clipboard",
+            Some(if connected { "true" } else { "false" }),
+        )
+        .await?;
+        Ok(value.parse().ok())
+    }
+
     /// Consume an application or window-list change reported by the desktop.
     pub fn take_application_change(ctx: &egui::Context) -> bool {
         ctx.data_mut(|data| {

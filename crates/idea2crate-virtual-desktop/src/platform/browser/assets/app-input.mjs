@@ -2,7 +2,7 @@
 const modifiers = event => Number(event.ctrlKey) | (Number(event.metaKey) << 1) |
   (Number(event.shiftKey) << 2) | (Number(event.altKey) << 3);
 
-export function bindInput(canvas, send, activate, signal) {
+export function bindInput(canvas, send, activate, clipboard, signal) {
   const text = document.createElement('textarea');
   text.className = 'app-ime';
   text.tabIndex = -1;
@@ -29,7 +29,7 @@ export function bindInput(canvas, send, activate, signal) {
     event.preventDefault();
     send({type: 'wheel', x: -event.deltaX, y: -event.deltaY, mode: event.deltaMode, modifiers: modifiers(event)});
   }, {signal, passive: false});
-  const clipboard = {c: 'copy', x: 'cut', v: 'paste'};
+  const operations = {c: 'copy', x: 'cut', v: 'paste'};
   for (const target of [canvas, text]) {
     for (const type of ['focus', 'blur']) {
       target.addEventListener(type, event => {
@@ -42,9 +42,13 @@ export function bindInput(canvas, send, activate, signal) {
         const pressed = type === 'keydown';
         const key = event.key;
         const command = event.metaKey || event.ctrlKey;
-        if (pressed && command && !event.altKey && !event.shiftKey && clipboard[key.toLowerCase()]) {
+        const operation = operations[key.toLowerCase()];
+        if (pressed && command && !event.altKey && !event.shiftKey && operation) {
+          // A normal browser paste event carries system data during the user gesture.
+          if (operation === 'paste' && clipboard.connected()) return;
           event.preventDefault();
-          send({type: 'clipboard', operation: clipboard[key.toLowerCase()]});
+          if (operation === 'paste') clipboard.paste();
+          else send({type: 'clipboard', operation});
           return;
         }
         const printable = key.length === 1 && !command;
@@ -56,7 +60,8 @@ export function bindInput(canvas, send, activate, signal) {
     for (const operation of ['copy', 'cut', 'paste']) {
       target.addEventListener(operation, event => {
         event.preventDefault();
-        send({type: 'clipboard', operation});
+        if (operation === 'paste') clipboard.paste(event.clipboardData);
+        else send({type: 'clipboard', operation});
       }, {signal});
     }
   }

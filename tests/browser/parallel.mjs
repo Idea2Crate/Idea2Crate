@@ -62,11 +62,12 @@ try {
   await Promise.all([earlier, resetting.reset()]);
   assert.equal((await resetting.snapshot()).generation, previousGeneration + 2);
   assert.equal((await noteText(resetting).read()).value, 'First note');
-  assert.equal((await resetting.snapshot()).clipboard_has_text, false);
+  assert.equal((await resetting.snapshot()).clipboard_has_text, true, 'reset leaves the page clipboard intact');
   assert.equal((await noteText(apps[1]).read()).value, 'worker-1');
   assert.equal((await noteText(apps[2]).read()).value, 'worker-2');
 
   const observed = await open(1, '?observe');
+  assert.equal((await observed.snapshot()).clipboard_has_text, false);
   assert.equal((await observed.snapshot()).reset_supported, false);
   await assert.rejects(observed.reset(), /not enabled/);
   await noteText(observed).fill('observation-only');

@@ -101,7 +101,8 @@ fn desktop_assets(
         embedded::DESKTOP_HTML.to_owned()
     } else {
         let entry = utf8_percent_encode(&bundle.entry, URL_COMPONENT).to_string();
-        let metadata = bundle.application().map_or_else(String::new, |info| {
+        let metadata = bundle.install.as_ref().map_or_else(String::new, |info| {
+            let info = &info.application;
             let name = page::escape(&info.name);
             let icon = if info.icon.is_some() {
                 "\n<link rel=\"icon\" href=\"./icon.png\">"
@@ -181,6 +182,7 @@ fn public_site(
         entry: version.entry,
         assets,
         runtime: version.runtime,
+        install: None,
     })
 }
 

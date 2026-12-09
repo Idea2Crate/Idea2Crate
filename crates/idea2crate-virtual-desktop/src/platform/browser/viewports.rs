@@ -107,6 +107,7 @@ struct Output {
     pointer: Option<PointerSnapshot>,
     focus_request: Option<FocusRequest>,
     root_paste: bool,
+    pasted: Vec<(ViewportId, Event)>,
 }
 
 enum FocusRequest {
@@ -257,7 +258,17 @@ impl Viewports {
             push_event(input, &mut self.events, target, event);
         }
         if root_paste {
-            input.events.extend(sandbox.paste_event());
+            input
+                .events
+                .extend(super::host::request_paste(sandbox, ViewportId::ROOT));
+        }
+        if let Some(pasted) =
+            ctx.with_plugin::<Output, _>(|plugin| std::mem::take(&mut plugin.pasted))
+        {
+            for (target, event) in pasted {
+                let child = (target != ViewportId::ROOT).then_some(target);
+                push_event(input, &mut self.events, child, event);
+            }
         }
         for (&id, window) in &mut self.windows {
             window.info.focused = Some(input.focused && self.focus == Some(id));
@@ -406,7 +417,7 @@ impl Viewports {
             input.focused = focused;
             input.events = self.events.remove(&id).unwrap_or_default();
             if paste {
-                input.events.extend(sandbox.paste_event());
+                input.events.extend(super::host::request_paste(sandbox, id));
             }
             if !hovered {
                 input.dropped_files.clear();
@@ -532,6 +543,15 @@ impl Viewports {
         self.focus = self.focus.filter(|id| self.windows.contains_key(id));
         self.gesture
             .take_if(|(target, _)| !self.windows.contains_key(target));
+    }
+
+    pub(super) fn paste_into(&self, ctx: &Context, viewport: u64, event: Event) {
+        if let Some(target) = std::iter::once(ViewportId::ROOT)
+            .chain(self.windows.keys().copied())
+            .find(|id| id.0.value() == viewport)
+        {
+            ctx.with_plugin::<Output, _>(|plugin| plugin.pasted.push((target, event)));
+        }
     }
 }
 

@@ -4,7 +4,7 @@ use wasm_bindgen::{JsCast, prelude::*};
 type ClipboardHandler = Closure<dyn Fn(web_sys::ClipboardEvent)>;
 
 #[cfg(feature = "launcher")]
-mod host;
+pub(crate) mod host;
 #[cfg(feature = "launcher")]
 mod launcher;
 #[cfg(feature = "launcher")]

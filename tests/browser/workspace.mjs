@@ -8,7 +8,14 @@ const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
 
 try {
-  const page = await browser.newPage({locale: 'en-US', viewport: {width: 1280, height: 820}});
+  const context = await browser.newContext({locale: 'en-US', viewport: {width: 1280, height: 820}});
+  await context.addInitScript(() => {
+    window.systemClipboardWrites = [];
+    Object.defineProperty(navigator, 'clipboard', {value: {
+      writeText: async text => { window.systemClipboardWrites.push(text); },
+    }});
+  });
+  const page = await context.newPage();
   page.setDefaultTimeout(15000);
   const errors = [];
   const failedRequests = [];
@@ -230,6 +237,55 @@ try {
   await declined;
   const trustedSettings = await open('System Settings');
   await trustedSettings.control('Button', 'Security').click();
+  const clipboardMode = page.getByRole('button', {name: 'System clipboard', exact: true});
+  const settingsClipboard = trustedSettings.control('CheckBox', 'System clipboard');
+  const waitClipboard = checked => trustedSettings.waitForSnapshot(state => state.controls.some(control =>
+    control.label === 'System clipboard' && !control.disabled && control.checked === checked));
+  assert.equal(await clipboardMode.getAttribute('aria-pressed'), 'false');
+  await waitClipboard(false);
+  await clipboardMode.click();
+  await waitClipboard(true);
+  await settingsClipboard.click();
+  await page.waitForFunction(() => document.querySelector('#system-clipboard').getAttribute('aria-pressed') === 'false');
+
+  const source = await open('Notes');
+  const sourceText = source.control('MultilineTextInput', 'Note text');
+  await sourceText.fill('Copied between APPs');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await source.waitForSnapshot(state => state.clipboard_has_text);
+  const target = await open('Other Notes');
+  const targetText = target.control('MultilineTextInput', 'Note text');
+  await targetText.fill('');
+  await page.keyboard.press('ControlOrMeta+v');
+  await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Copied between APPs'));
+  assert.deepEqual(await page.evaluate(() => window.systemClipboardWrites), []);
+
+  const separate = await context.newPage();
+  try {
+    await separate.goto(defaults);
+    await separate.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
+    const app = new VirtualDesktopPage(separate, {canvas: 'canvas.app-surface[title="Notes"]'});
+    await app.ready();
+    assert.equal((await app.snapshot()).clipboard_has_text, false);
+  } finally {
+    await separate.close();
+  }
+
+  await clipboardMode.click();
+  await targetText.fill('Copy to system');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.waitForFunction(() => window.systemClipboardWrites.includes('Copy to system'));
+  await targetText.fill('');
+  await page.evaluate(() => {
+    const data = new DataTransfer();
+    data.setData('text/plain', 'Paste from system');
+    document.activeElement.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, cancelable: true}));
+  });
+  await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Paste from system'));
+  await clipboardMode.click();
+  await open('System Settings');
   async function changePermission(label, permission) {
     await trustedSettings.waitForSnapshot((state, label) =>
       state.controls.some(control =>

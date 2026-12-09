@@ -78,7 +78,7 @@ export class LocalPackages {
     const {app_id, name, app_version, host_api, entry, runtime = 'web', icon} = app;
     if (typeof app_id !== 'string' || !/^[a-z0-9](?:[a-z0-9.-]{0,118}[a-z0-9])?$/.test(app_id) ||
       typeof name !== 'string' || !name.trim() || [...name].length > 80 ||
-      typeof app_version !== 'string' || !app_version.trim() || app_version.length > 80 ||
+      typeof app_version !== 'string' || !app_version.trim() || new TextEncoder().encode(app_version).length > 80 ||
       /[\u0000-\u001f\u007f-\u009f]/.test(name + app_version)) throw Error('Invalid application metadata.');
     const api = typeof host_api === 'string' && /^\d+\.\d+$/.test(host_api) && host_api.split('.').map(Number);
     if (!api || api[0] !== this.supportedApi[0] || api[1] > this.supportedApi[1]) {

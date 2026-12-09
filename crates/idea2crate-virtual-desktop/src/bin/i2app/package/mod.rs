@@ -55,7 +55,7 @@ pub struct Application {
     pub desktop_settings: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct InstallInfo {
     #[serde(flatten)]
     pub application: Application,
@@ -92,6 +92,7 @@ pub struct Bundle {
     pub entry: String,
     pub assets: Assets,
     pub runtime: Runtime,
+    pub install: Option<InstallInfo>,
 }
 
 impl Bundle {
@@ -118,12 +119,6 @@ impl Bundle {
         paths
     }
 
-    pub(super) fn application(&self) -> Option<Application> {
-        serde_json::from_slice::<Version>(&self.assets.get(MANIFEST)?.contents().ok()?)
-            .ok()?
-            .application
-    }
-
     fn with_version(
         mut self,
         app_version: Option<String>,
@@ -143,9 +138,11 @@ impl Bundle {
             runtime: self.runtime,
             application,
         };
-        if version.application.is_some() {
-            install_info(&version, &self.assets)?;
-        }
+        self.install = version
+            .application
+            .is_some()
+            .then(|| install_info(&version, &self.assets))
+            .transpose()?;
         self.assets
             .insert(MANIFEST.into(), serde_json::to_vec_pretty(&version)?.into());
         Ok(self)
@@ -216,6 +213,9 @@ pub fn pack(options: PackOptions) -> Result<()> {
         io::copy(&mut asset.reader(), &mut archive)?;
     }
     archive.finish()?;
+    if bundle.install.is_some() && output.as_file().metadata()?.len() > MAX_INSTALL_BYTES {
+        return Err("bundle exceeds the desktop install limit".into());
+    }
     output
         .persist(&output_path)
         .map_err(|error| format!("could not write {}: {error}", output_path.display()))?;
@@ -232,6 +232,7 @@ pub fn read_site(source: &Path) -> Result<Bundle> {
         entry: SITE_INDEX.to_owned(),
         assets,
         runtime: Runtime::Web,
+        install: None,
     })
 }
 
@@ -251,7 +252,7 @@ pub fn open(path: &Path, bindings: &BindingOptions, strip_names: bool) -> Result
 }
 
 fn read_bundle(path: &Path) -> Result<Bundle> {
-    Ok(read_archive(&Asset::file(File::open(path)?)?, false)?.0)
+    read_archive(&Asset::file(File::open(path)?)?, false)
 }
 
 pub fn open_for_serve(path: &Path, bindings: &BindingOptions) -> Result<Bundle> {
@@ -262,27 +263,18 @@ pub fn open_for_serve(path: &Path, bindings: &BindingOptions) -> Result<Bundle> 
             bindings.wasm_bindgen_version.clone(),
             None,
         ),
-        _ => Ok(read_archive(&Asset::file(File::open(path)?)?, true)?.0),
+        _ => read_archive(&Asset::file(File::open(path)?)?, true),
     }
 }
 
-pub fn open_catalog(path: &Path) -> Result<(Bundle, InstallInfo)> {
-    let archive = Asset::file(File::open(path)?)?;
-    if archive.len() > MAX_INSTALL_BYTES {
-        return Err("bundle exceeds the desktop install limit".into());
+pub fn open_catalog(path: &Path) -> Result<Bundle> {
+    let bundle = read_archive(&Asset::file(File::open(path)?)?, true)?;
+    if bundle.install.is_none() {
+        return Err(
+            "repackage this app with --app-id, --name, and --app-version to install it".into(),
+        );
     }
-    let (bundle, install) = read_archive(&archive, true)?;
-    let info = install
-        .ok_or("repackage this app with --app-id, --name, and --app-version to install it")?;
-    Ok((bundle, info))
-}
-
-pub fn is_installable(path: &Path) -> Result<bool> {
-    if path.extension() != Some(OsStr::new(EXTENSION)) {
-        return Ok(false);
-    }
-    let mut archive = ZipArchive::new(File::open(path)?)?;
-    Ok(read_version(&mut archive)?.format_version == INSTALLABLE_FORMAT)
+    Ok(bundle)
 }
 
 fn read_version(source: &mut ZipArchive<impl Read + Seek>) -> Result<Version> {
@@ -311,9 +303,12 @@ fn read_version(source: &mut ZipArchive<impl Read + Seek>) -> Result<Version> {
     Ok(metadata)
 }
 
-fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<InstallInfo>)> {
+fn read_archive(source: &Asset, on_demand: bool) -> Result<Bundle> {
     let mut archive = ZipArchive::new(source.reader())?;
     let metadata = read_version(&mut archive)?;
+    if metadata.format_version == INSTALLABLE_FORMAT && source.len() > MAX_INSTALL_BYTES {
+        return Err("bundle exceeds the desktop install limit".into());
+    }
     let runtime = metadata.runtime;
     let entry = metadata.entry.clone();
     let bindings = if entry == SITE_INDEX {
@@ -394,17 +389,18 @@ fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<Insta
     let install = (metadata.format_version == INSTALLABLE_FORMAT)
         .then(|| install_info(&metadata, &assets))
         .transpose()?;
-    Ok((
-        Bundle {
-            entry,
-            assets,
-            runtime,
-        },
+    Ok(Bundle {
+        entry,
+        assets,
+        runtime,
         install,
-    ))
+    })
 }
 
 fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {
+    if !version.runtime.is_web() || version.entry == SITE_INDEX {
+        return Err("desktop installation requires a wasm-bindgen application".into());
+    }
     let application = version
         .application
         .clone()
@@ -432,11 +428,15 @@ fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {
     {
         return Err("invalid app_version".into());
     }
-    if version.entry == SITE_INDEX {
-        return Err("desktop installation requires a generated application .js entry".into());
-    }
     let parse = |api: &str| -> Option<(u32, u32)> {
         let (major, minor) = api.split_once('.')?;
+        if !major
+            .bytes()
+            .chain(minor.bytes())
+            .all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
         Some((major.parse().ok()?, minor.parse().ok()?))
     };
     let (major, minor) =

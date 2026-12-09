@@ -2,6 +2,7 @@ import {WorkspaceFiles} from './workspace-files.mjs';
 import {LocalPackages, pageToken} from './install.mjs';
 import {startApp} from './app-host.mjs';
 import {pickWallpaper} from './wallpaper.mjs';
+import {DesktopClipboard} from './clipboard.mjs';
 
 const byId = id => document.getElementById(id);
 const desktop = byId('desktop');
@@ -19,6 +20,8 @@ const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byI
 const sessionPath = `session/${pageToken()}/`;
 const apps = new Map();
 const workspaceFiles = new WorkspaceFiles();
+const clipboard = new DesktopClipboard(!desktop.hasAttribute('data-no-system-clipboard'));
+const clipboardButton = byId('system-clipboard');
 const running = new Map();
 const capturePermissions = new WeakMap();
 const iconUrls = new Map();
@@ -43,6 +46,23 @@ let captureRequester = null;
 function notice(message) {
   byId('notice').textContent = message;
 }
+
+function updateClipboardButton() {
+  clipboardButton.disabled = !clipboard.available;
+  clipboardButton.setAttribute('aria-pressed', String(clipboard.connected));
+  clipboardButton.title = !clipboard.available ? 'System clipboard unavailable' :
+    clipboard.connected ? 'System clipboard enabled · click to disconnect' :
+      'Desktop clipboard only · click to connect system clipboard';
+}
+
+function setSystemClipboard(enabled) {
+  clipboard.connected = enabled;
+  updateClipboardButton();
+  applicationsChanged();
+}
+
+clipboardButton.onclick = () => setSystemClipboard(!clipboard.connected);
+updateClipboardButton();
 
 function tile(app, source) {
   const block = document.createElement('span');
@@ -200,7 +220,7 @@ function start(app, generation = 0) {
     running.set(app.app_id, guest);
     desktop.append(surface);
     guest.controller = startApp(surface, address, data => receiveGuest(guest, data), {
-      observe, generation,
+      observe, generation, clipboard,
       reset: () => {
         if (running.get(app.app_id) !== guest) throw Error('Application is closed');
         close(app.app_id);
@@ -347,6 +367,9 @@ systemAppearance.addEventListener('change', refreshAppearance);
 async function desktopSetting(guest, action, value) {
   if (!guest.app.desktop_settings) throw Error('This application has no desktop settings permission.');
   switch (action) {
+    case 'system-clipboard':
+      if (value !== undefined) setSystemClipboard(value === 'true');
+      return clipboard.available ? String(clipboard.connected) : '';
     case 'wallpaper':
       if (value !== undefined) {
         if (!validWallpaper(value)) throw Error('Choose a preset or a PNG, JPEG or WebP image up to 2 MiB.');

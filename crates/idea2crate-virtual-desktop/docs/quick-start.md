@@ -529,7 +529,10 @@ await app.waitForSnapshot(state => state.controls.some(control => control.label 
 `{window: 'Project brief'}` 限定范围。输入通过浏览器鼠标和键盘发送，
 观察桥接没有业务数据修改方法；未启用的重置接口不会出现。
 
-标准文本复制／剪切／粘贴使用实例内存。控件坐标使用 egui 点；
+同一桌面页的应用共享文本和图片剪贴板。Dock 右侧的剪贴板图标和「System Settings → Security」
+可以切换系统剪贴板连接。支持该接口的浏览器默认开启，使用系统剪贴板受浏览器权限限制。
+用 `i2app run --no-system-clipboard` 启动时，每个页面默认只使用自己的内存剪贴板，便于并行验证。
+控件坐标使用 egui 点；
 Canvas 不应有 CSS 变换或边框。`ready` 表示 egui 已产生输出，业务异步状态须另行等待。
 通用桌面用于开发阶段的快速回归。最终验收应在相应平台的虚拟机或实体机进行，
 验证应用实际使用的系统权限、窗口管理、全局快捷键、屏幕采集和系统剪贴板。
@@ -548,7 +551,8 @@ Canvas 不应有 CSS 变换或边框。`ready` 表示 egui 已产生输出，业
 使用 `pack --site` 的应用可从自己的入口页通过 `../launch.mjs` 导入。
 
 生成的页面默认提供重置。Virtual Desktop 释放当前实例后再次调用同一个 `AppCreator`，
-新实例有独立的 egui 内存和虚拟剪贴板。应用重置保留同一桌面页面的共享文件，刷新整个桌面会重建会话。
+新实例有独立的 egui 内存。桌面中的应用重置会保留页面共享文件及剪贴板，刷新整个桌面会重建会话。
+独立网页重置时，新实例有自己的内存剪贴板。
 在启动地址加 `?observe` 可关闭重置。客户端的 `reset()` 会等待重置后的首帧。
 旧版接入中的 `enable_reset()`、`take_reset_request()` 和手写重置逻辑可一并删除。
 

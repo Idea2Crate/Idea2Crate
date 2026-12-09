@@ -1,6 +1,5 @@
 //! Run an eframe App on the desktop's OffscreenCanvas.
-use super::{host, launcher::DesktopApp, viewports::Viewports};
-use crate::desktop::Desktop;
+use super::{host, launcher::DesktopApp};
 use eframe::{App as _, Frame, egui, egui_glow, glow};
 use std::sync::Arc;
 use wasm_bindgen::{JsCast, prelude::*};
@@ -43,24 +42,15 @@ impl WorkerApp {
         context.set_request_repaint_callback(|request| {
             request_repaint(request.delay.as_secs_f64() * 1000.0);
         });
-        let viewports = Viewports::install(&context);
-        let desktop = Desktop::install(&context);
-        desktop.set_hosted();
-        {
+        let mut creation = eframe::CreationContext::_new_kittest(context.clone());
+        creation.gl = Some(gl);
+        let app = DesktopApp::new(&creation, factory, title, |desktop| {
+            desktop.set_hosted();
             let mut state = desktop.session().0.lock();
             state.snapshot.generation = generation;
             state.snapshot.reset_supported = !observe_only;
-        }
-        let mut creation = eframe::CreationContext::_new_kittest(context.clone());
-        creation.gl = Some(gl);
-        let instance = factory(&creation).map_err(|error| error.to_string())?;
-        let app = DesktopApp {
-            instance,
-            desktop,
-            viewports,
-            title,
-            page_links: None,
-        };
+        })
+        .map_err(|error| error.to_string())?;
         let input = egui::RawInput {
             max_texture_side: Some(painter.max_texture_side()),
             ..Default::default()
@@ -147,12 +137,26 @@ impl WorkerApp {
     }
 
     pub fn clipboard(&mut self, operation: &str) {
-        let event = match operation {
+        self.input.events.extend(match operation {
             "copy" => Some(egui::Event::Copy),
             "cut" => Some(egui::Event::Cut),
-            _ => self.app.desktop.session().paste_event(),
+            _ => None,
+        });
+    }
+
+    pub fn paste(&mut self, value: JsValue, viewport: Option<String>) {
+        let Some(event) = host::paste_event(value) else {
+            return;
         };
-        self.input.events.extend(event);
+        if let Some(viewport) = viewport {
+            if let Ok(viewport) = viewport.parse() {
+                self.app
+                    .viewports
+                    .paste_into(&self.context, viewport, event);
+            }
+        } else {
+            self.input.events.push(event);
+        }
     }
 
     pub fn wheel(&mut self, x: f32, y: f32, mode: u8, modifiers: u8) {

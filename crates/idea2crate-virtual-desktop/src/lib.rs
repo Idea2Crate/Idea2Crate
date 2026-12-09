@@ -29,14 +29,18 @@ pub struct BrowserSession(Arc<egui::mutex::Mutex<State>>);
 
 #[derive(Default)]
 struct State {
-    image: Option<Arc<ColorImage>>,
-    text: Option<String>,
+    clipboard: Option<Clipboard>,
     snapshot: Snapshot,
     #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
     hosted: bool,
     #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
     main_window_hidden: bool,
     clipboard_events: Vec<egui::Event>,
+}
+
+enum Clipboard {
+    Text(String),
+    Image(Arc<ColorImage>),
 }
 
 impl BrowserSession {
@@ -55,30 +59,42 @@ impl BrowserSession {
         sandbox
     }
 
-    /// Read the immutable clipboard image without copying its pixels.
+    /// Read this context's local test clipboard image without copying its pixels.
+    /// Desktop apps receive shared clipboard data through standard egui paste events.
     pub fn image(&self) -> Option<Arc<ColorImage>> {
-        self.0.lock().image.clone()
+        match &self.0.lock().clipboard {
+            Some(Clipboard::Image(image)) => Some(image.clone()),
+            _ => None,
+        }
     }
     pub fn set_image(&self, image: Option<Arc<ColorImage>>) {
-        let mut state = self.0.lock();
-        state.image = image;
-        state.text = None;
+        self.set_clipboard(image.map(Clipboard::Image));
     }
+    /// Read the text in this context's local test clipboard.
     pub fn text(&self) -> Option<String> {
-        self.0.lock().text.clone()
+        match &self.0.lock().clipboard {
+            Some(Clipboard::Text(text)) => Some(text.clone()),
+            _ => None,
+        }
     }
     fn paste_event(&self) -> Option<egui::Event> {
-        let state = self.0.lock();
-        if let Some(image) = &state.image {
-            Some(egui::Event::PasteImage(image.clone()))
-        } else {
-            state.text.clone().map(egui::Event::Paste)
+        match self.0.lock().clipboard.as_ref()? {
+            Clipboard::Image(image) => Some(egui::Event::PasteImage(image.clone())),
+            Clipboard::Text(text) => Some(egui::Event::Paste(text.clone())),
         }
     }
     pub fn set_text(&self, text: String) {
+        self.set_clipboard(Some(Clipboard::Text(text)));
+    }
+    fn set_clipboard(&self, clipboard: Option<Clipboard>) {
         let mut state = self.0.lock();
-        state.text = Some(text);
-        state.image = None;
+        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
+        if state.hosted {
+            drop(state);
+            let _ = web::host::write_clipboard(clipboard.as_ref());
+            return;
+        }
+        state.clipboard = clipboard;
     }
     pub fn snapshot(&self) -> Snapshot {
         self.0.lock().snapshot.clone()

@@ -67,24 +67,14 @@ impl GuestApp {
 }
 
 pub(super) async fn serve(
-    apps: &[PathBuf],
+    apps: Vec<package::Bundle>,
     development: Vec<GuestApp>,
     mounts: mounts::Files,
     address: SocketAddr,
     transport: Transport,
+    no_system_clipboard: bool,
 ) -> Result<()> {
     let mut packages = BTreeMap::new();
-    let defaults = bundled_apps()?;
-    for (path, explicit) in defaults
-        .iter()
-        .map(|path| (path, false))
-        .chain(apps.iter().map(|path| (path, true)))
-    {
-        let (bundle, info) = package::open_catalog(path)
-            .map_err(|error| format!("could not index {}: {error}", path.display()))?;
-        packages.insert(info.application.app_id.clone(), (bundle, info, explicit));
-    }
-
     let autostart = if apps.is_empty()
         && let [app] = development.as_slice()
     {
@@ -92,6 +82,19 @@ pub(super) async fn serve(
     } else {
         String::new()
     };
+    let defaults = bundled_apps()?.into_iter().map(|path| {
+        package::open_catalog(&path)
+            .map(|bundle| (bundle, false))
+            .map_err(|error| format!("could not index {}: {error}", path.display()))
+    });
+    for bundle in defaults.chain(apps.into_iter().map(|bundle| Ok((bundle, true)))) {
+        let (mut bundle, explicit) = bundle?;
+        let info = bundle
+            .install
+            .take()
+            .ok_or("missing application metadata")?;
+        packages.insert(info.application.app_id.clone(), (bundle, info, explicit));
+    }
     let mut assets = BTreeMap::from([
         (
             "index.html".into(),
@@ -100,6 +103,14 @@ pub(super) async fn serve(
                 .replace("{{HOST_API}}", DESKTOP_API_VERSION)
                 .replace("{{FORMAT}}", &package::INSTALLABLE_FORMAT.to_string())
                 .replace("{{AUTOSTART}}", &autostart)
+                .replace(
+                    "{{CLIPBOARD_MODE}}",
+                    if no_system_clipboard {
+                        " data-no-system-clipboard"
+                    } else {
+                        ""
+                    },
+                )
                 .into_bytes()
                 .into(),
         ),
@@ -113,6 +124,7 @@ pub(super) async fn serve(
             embedded::WORKSPACE_FILES.to_vec().into(),
         ),
         ("client.mjs".into(), embedded::CLIENT.to_vec().into()),
+        ("clipboard.mjs".into(), embedded::CLIPBOARD.to_vec().into()),
     ]);
     assets.extend(site::local_install_assets());
     let mut files = BTreeMap::new();

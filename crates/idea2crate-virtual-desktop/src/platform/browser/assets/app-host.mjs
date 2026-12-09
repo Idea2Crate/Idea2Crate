@@ -13,7 +13,7 @@ const cursors = {
   ZoomIn: 'zoom-in', ZoomOut: 'zoom-out', Copy: 'copy', Alias: 'alias', Help: 'help',
 };
 
-export function startApp(canvas, address, receive, {observe, generation, reset, workspace}) {
+export function startApp(canvas, address, receive, {observe, generation, reset, workspace, clipboard}) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
   canvas.tabIndex = 0;
@@ -25,9 +25,15 @@ export function startApp(canvas, address, receive, {observe, generation, reset, 
   ];
   let worker;
   const send = (data, transfer = []) => worker?.postMessage(data, transfer);
-  const input = bindInput(canvas, send, () => receive({type: 'activate'}), signal);
+  async function paste(data, viewport) {
+    const value = await clipboard.read(data);
+    if (value !== null) send({type: 'paste', value, viewport});
+  }
+  const input = bindInput(canvas, send, () => receive({type: 'activate'}), {
+    connected: () => clipboard.connected,
+    paste,
+  }, signal);
   let threads;
-  let ready = false;
   let snapshot;
   let appCursor = '';
   let unresponsive = false;
@@ -62,17 +68,18 @@ export function startApp(canvas, address, receive, {observe, generation, reset, 
   }
   canvas.idea2crateVirtualDesktop = {
     address: address.href,
-    snapshot: () => snapshot,
+    snapshot: () => snapshot && {...snapshot, ...clipboard.observation},
     reset: observe ? undefined : reset,
   };
   function received({data}) {
+    if (signal.aborted) return;
     if (data.type === 'snapshot') {
+      const firstFrame = snapshot === undefined;
       snapshot = data.snapshot;
       appCursor = cursors[data.cursor] ?? '';
       updateCursor();
       input.update(data.ime);
-      if (!ready) {
-        ready = true;
+      if (firstFrame) {
         document.addEventListener('visibilitychange', updateMonitoring, {signal});
         updateMonitoring();
       }
@@ -87,6 +94,10 @@ export function startApp(canvas, address, receive, {observe, generation, reset, 
       threads?.spawn(data.task, data.stack);
     } else if (data.type === 'workspace') {
       answerWorkspace(data, workspace);
+    } else if (data.type === 'clipboard-write') {
+      clipboard.write(data.value);
+    } else if (data.type === 'clipboard-read') {
+      paste(undefined, data.viewport);
     } else if (data.type === 'repaint') {
       send(data);
     } else if (data.type === 'open-url') {

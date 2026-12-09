@@ -120,9 +120,17 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS: the static app opens in a movable window and preserves state when moved');
 
+  await page.route('**/*_bg.wasm', async route => {
+    await page.setViewportSize({width: 1060, height: 760});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await route.continue();
+  }, {times: 1});
   await page.goto(rawWasm);
   const directApp = new VirtualDesktopPage(page);
   await directApp.ready();
+  const surface = await directApp.surface().boundingBox();
+  assert.deepEqual((await directApp.snapshot()).bounds.slice(2), [surface.width, surface.height],
+    'the first frame uses the latest viewport size');
   await page.getByRole('navigation', {name: 'Dock'}).getByRole('button', {name: 'notes.v1 in Dock'}).waitFor();
   assert.equal((await directApp.control('MultilineTextInput', 'Note text').read()).value, 'First note');
   await directApp.control('MultilineTextInput', 'Note text').fill('Browser-only draft');

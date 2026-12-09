@@ -48,6 +48,7 @@ struct State {
     appearance: String,
     info: Option<DesktopInfo>,
     capture_apps: Vec<ScreenCaptureApplication>,
+    system_clipboard: Option<bool>,
     error: Option<String>,
     busy: bool,
 }
@@ -61,6 +62,11 @@ enum Update {
     Appearance(String),
     Info(DesktopInfo),
     CapturePermissions(Vec<ScreenCaptureApplication>),
+    Security {
+        capture_apps: Result<Vec<ScreenCaptureApplication>, JsValue>,
+        system_clipboard: Option<bool>,
+    },
+    SystemClipboard(Option<bool>),
     Unchanged,
 }
 
@@ -88,6 +94,20 @@ impl Settings {
                 }
                 Ok(Update::Wallpaper(wallpaper)) => state.wallpaper = wallpaper,
                 Ok(Update::Appearance(appearance)) => state.appearance = appearance,
+                Ok(Update::Security {
+                    capture_apps,
+                    system_clipboard,
+                }) => {
+                    state.system_clipboard = system_clipboard;
+                    match capture_apps {
+                        Ok(apps) => state.capture_apps = apps,
+                        Err(error) => {
+                            state.error =
+                                Some(error.as_string().unwrap_or_else(|| format!("{error:?}")))
+                        }
+                    }
+                }
+                Ok(Update::SystemClipboard(connected)) => state.system_clipboard = connected,
                 Ok(Update::Info(info)) => state.info = Some(info),
                 Ok(Update::CapturePermissions(apps)) => state.capture_apps = apps,
                 Ok(Update::Unchanged) => {}
@@ -187,9 +207,10 @@ impl eframe::App for Settings {
             && (DesktopSettings::take_application_change(ui.ctx()) || self.page != previous)
         {
             self.apply(ui.ctx(), async {
-                Ok(Update::CapturePermissions(
-                    DesktopSettings::screen_capture_permissions().await?,
-                ))
+                Ok(Update::Security {
+                    capture_apps: DesktopSettings::screen_capture_permissions().await,
+                    system_clipboard: DesktopSettings::system_clipboard().await?,
+                })
             });
         }
         egui::CentralPanel::default()
@@ -203,6 +224,7 @@ impl eframe::App for Settings {
                         let mut appearance = None;
                         let mut choose_file = false;
                         let mut capture_change = None;
+                        let mut clipboard_change = None;
                         ui.add_enabled_ui(!state.busy, |ui| match self.page {
                             Page::Appearance => {
                                 ui.heading(egui::RichText::new("Appearance").size(20.0));
@@ -286,6 +308,20 @@ impl eframe::App for Settings {
                                 }
                             }
                             Page::Security => {
+                                let mut connected = state.system_clipboard.unwrap_or(false);
+                                if ui
+                                    .add_enabled(
+                                        state.system_clipboard.is_some(),
+                                        egui::Checkbox::new(&mut connected, "System clipboard"),
+                                    )
+                                    .changed()
+                                {
+                                    clipboard_change = Some(connected);
+                                }
+                                ui.weak(
+                                    "When disconnected, apps share only this desktop's clipboard.",
+                                );
+                                ui.separator();
                                 ui.heading(egui::RichText::new("Screen capture").size(20.0));
                                 ui.weak("Allow individual apps to capture this virtual desktop.");
                                 for app in &state.capture_apps {
@@ -330,6 +366,12 @@ impl eframe::App for Settings {
                                         &app_id, permission,
                                     )
                                     .await?,
+                                ))
+                            });
+                        } else if let Some(connected) = clipboard_change {
+                            self.apply(ui.ctx(), async move {
+                                Ok(Update::SystemClipboard(
+                                    DesktopSettings::set_system_clipboard(connected).await?,
                                 ))
                             });
                         } else if let Some(appearance) = appearance {

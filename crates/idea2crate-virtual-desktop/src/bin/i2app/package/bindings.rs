@@ -159,5 +159,6 @@ pub(super) fn read_bindings(source: &Path, load: fn(&Path) -> Result<Asset>) -> 
         entry: entry.to_owned(),
         assets,
         runtime,
+        install: None,
     })
 }
