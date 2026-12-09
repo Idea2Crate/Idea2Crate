@@ -34,23 +34,37 @@ async function run(input, ...args) {
 }
 
 async function checkDraft(page, url, original) {
-  await page.goto(url);
-  const app = new VirtualDesktopPage(page);
-  await app.ready();
-  const title = app.control('MultilineTextInput', 'Note text');
-  const open = app.control('Button', 'Reopen saved');
-  await waitForControl(app, 'Button', 'Reopen saved');
-  await open.click();
-  await waitForControl(app, 'MultilineTextInput', 'Note text', original);
-  assert.equal((await title.read()).value, original);
-  await title.fill('Written by std::fs');
-  await app.control('Button', 'Save').click();
-  await waitForControl(app, 'Label', 'Saved');
-  await title.fill('Discard this');
-  await open.click();
-  await waitForControl(app, 'MultilineTextInput', 'Note text', 'Written by std::fs');
-  assert.equal((await title.read()).value, 'Written by std::fs');
-  return app;
+  const reads = [];
+  function record(request) {
+    if (new URL(request.url()).pathname.endsWith('/files/notes/draft.txt')) {
+      reads.push(request.headers().range);
+    }
+  }
+  page.on('request', record);
+  try {
+    await page.goto(url);
+    const app = new VirtualDesktopPage(page);
+    await app.ready();
+    const title = app.control('MultilineTextInput', 'Note text');
+    const open = app.control('Button', 'Reopen saved');
+    await waitForControl(app, 'Button', 'Reopen saved');
+    assert.deepEqual(reads, [], 'startup and metadata checks only read the manifest');
+    await open.click();
+    await waitForControl(app, 'MultilineTextInput', 'Note text', original);
+    assert.equal((await title.read()).value, original);
+    assert.deepEqual(reads, [`bytes=0-${Buffer.byteLength(original) - 1}`]);
+    await title.fill('Written by std::fs');
+    await app.control('Button', 'Save').click();
+    await waitForControl(app, 'Label', 'Saved');
+    await title.fill('Discard this');
+    await open.click();
+    await waitForControl(app, 'MultilineTextInput', 'Note text', 'Written by std::fs');
+    assert.equal((await title.read()).value, 'Written by std::fs');
+    assert.equal(reads.length, 1, 'overwrite and reopen use the browser copy');
+    return app;
+  } finally {
+    page.off('request', record);
+  }
 }
 
 async function waitForControl(app, role, label, value) {

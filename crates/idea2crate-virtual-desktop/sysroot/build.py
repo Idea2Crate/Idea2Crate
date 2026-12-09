@@ -16,6 +16,7 @@ BROWSER_SYSROOT = Path(__file__).resolve().parents[1] / "src/platform/browser/sy
 SOURCE = BROWSER_SYSROOT / "virtual_fs.rs"
 THREADS = BROWSER_SYSROOT / "virtual_thread.rs"
 WORKSPACE = BROWSER_SYSROOT / "virtual_workspace.rs"
+MOUNT = BROWSER_SYSROOT / "virtual_mount.rs"
 
 
 def replace_once(path, before, after):
@@ -52,6 +53,7 @@ def build(source, destination, threads):
             std = library / "std/src"
             shutil.copyfile(THREADS, std / "sys/thread/unsupported.rs")
             shutil.copyfile(WORKSPACE, std / "sys/fs/virtual_workspace.rs")
+            shutil.copyfile(MOUNT, std / "sys/fs/virtual_mount.rs")
             lifecycle = std / "thread/lifecycle.rs"
             replace_once(
                 lifecycle,
@@ -133,7 +135,7 @@ def build(source, destination, threads):
         revision = hashlib.sha256(stdlib.read_bytes()).hexdigest()
         metadata = {
             "rustc_commit": RUST_COMMIT,
-            "filesystem_abi": 1,
+            "filesystem_abi": 2 if threads else 1,
             "revision": revision,
         }
         if threads:

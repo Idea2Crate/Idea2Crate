@@ -1,4 +1,4 @@
-import {readMounts} from './mounts.mjs';
+import {mountManifest, mountRoot, readMounts} from './mounts.mjs';
 
 const mounted = new WeakSet();
 let threaded = false;
@@ -20,27 +20,33 @@ export async function initializeWeb(init, wasmModule, bindingsUrl) {
   if (threaded && WebAssembly.Module.imports(wasmModule).some(({module, name}) =>
     module === './i2app-threads.mjs' && (name === 'i2app_spawn_thread_v1' || name === 'i2app_workspace_v1'))) {
     const {configureThreads} = await import(new URL('i2app-threads.mjs', bindingsUrl));
-    configureThreads(bindingsUrl, wasmModule, wasm);
+    configureThreads(bindingsUrl, wasmModule, wasm, mountRoot);
   }
-  const filesystem = exports.find(({name}) => name.startsWith('i2app_mount_file_v'));
+  const filesystem = exports.find(({name}) => /^i2app_mount_file_v\d+$/.test(name));
   if (!filesystem || mounted.has(wasm)) return true;
-  if (filesystem.name !== 'i2app_mount_file_v1'
+  const lazy = filesystem.name === 'i2app_mount_file_v2';
+  if ((!lazy && filesystem.name !== 'i2app_mount_file_v1')
       || typeof wasm.i2app_mount_buffer_v1 !== 'function'
-      || typeof wasm.i2app_mount_file_v1 !== 'function'
+      || typeof wasm[filesystem.name] !== 'function'
       || !(wasm.memory instanceof WebAssembly.Memory)) {
     throw Error('Unsupported i2app filesystem ABI');
   }
   const encoder = new TextEncoder();
-  for (const [path, contents] of await readMounts()) {
+  const files = lazy ? Object.entries(await mountManifest()) : await readMounts();
+  for (const [path, contents] of files) {
     const name = encoder.encode(path);
-    const length = name.length + contents.length;
+    if (lazy && (!Number.isSafeInteger(contents) || contents < 0)) {
+      throw Error(`Invalid mounted file size: ${path}`);
+    }
+    const length = lazy ? name.length : name.length + contents.length;
     if (length > 0x7fffffff) throw Error(`Mounted file too large: ${path}`);
     const offset = wasm.i2app_mount_buffer_v1(length);
     if (!offset) throw Error(`Could not allocate mounted file: ${path}`);
     const buffer = new Uint8Array(wasm.memory.buffer, offset >>> 0, length);
     buffer.set(name);
-    buffer.set(contents, name.length);
-    if (wasm.i2app_mount_file_v1(name.length) !== 0) {
+    if (!lazy) buffer.set(contents, name.length);
+    const status = lazy ? wasm.i2app_mount_file_v2(BigInt(contents)) : wasm.i2app_mount_file_v1(name.length);
+    if (status !== 0) {
       throw Error(`Could not mount file: ${path}`);
     }
   }
