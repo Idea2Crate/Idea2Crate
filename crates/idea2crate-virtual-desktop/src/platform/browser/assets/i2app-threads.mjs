@@ -19,6 +19,7 @@ export function i2app_read_mount_v2(pathAddress, pathLength, offset, address, le
     request.responseType = 'arraybuffer';
     request.timeout = 30_000;
     request.setRequestHeader('Range', `bytes=${start}-${end}`);
+    postMessage({type: 'mount-read', pending: true});
     request.send();
     if (request.status === 404) return -1;
     if (request.status === 416 && /^bytes \*\/\d+$/.test(request.getResponseHeader('Content-Range') ?? '')) return 0;
@@ -38,6 +39,8 @@ export function i2app_read_mount_v2(pathAddress, pathLength, offset, address, le
     return chunk.length;
   } catch {
     return -2;
+  } finally {
+    postMessage({type: 'mount-read', pending: false});
   }
 }
 
@@ -116,10 +119,19 @@ export function configureThreads(bindingsUrl, module, wasm, filesUrl) {
   }
   filesystemMemory = wasm.memory;
   sharedWorkspace = window.parent !== window && typeof window.sandboxWorkspaceFiles === 'function';
+  const readers = new Set();
+  function reportRead(worker, pending) {
+    const wasReading = readers.size !== 0;
+    if (pending) readers.add(worker);
+    else readers.delete(worker);
+    const reading = readers.size !== 0;
+    if (reading !== wasReading) window.i2appMountReading?.(reading);
+  }
   let failed = false;
   function fail(message) {
     if (failed) return;
     failed = true;
+    window.i2appMountReading?.(false);
     // A panic or failed Worker startup can leave tasks waiting on shared state.
     // Discard the Wasm instance rather than running app code against that state.
     const url = new URL(location.href);
@@ -148,6 +160,9 @@ export function configureThreads(bindingsUrl, module, wasm, filesUrl) {
           break;
         case 'workspace':
           answerWorkspace(data).catch(() => {});
+          break;
+        case 'mount-read':
+          if (!failed) reportRead(worker, data.pending);
           break;
       }
     });

@@ -6,6 +6,27 @@ host.content = origin;
 document.head.append(host);
 
 const post = data => parent.postMessage(data, origin);
+const slowReadDelay = 750;
+let readTimer;
+let showingRead = false;
+window.i2appMountReading = pending => {
+  if (pending) {
+    if (readTimer === undefined && !showingRead) {
+      readTimer = setTimeout(() => {
+        readTimer = undefined;
+        showingRead = true;
+        post({type: 'slow-mount-read', pending: true});
+      }, slowReadDelay);
+    }
+  } else {
+    clearTimeout(readTimer);
+    readTimer = undefined;
+    if (showingRead) {
+      showingRead = false;
+      post({type: 'slow-mount-read', pending: false});
+    }
+  }
+};
 const status = document.querySelector('#status');
 new MutationObserver(() => {
   const message = status.dataset.startupError;
