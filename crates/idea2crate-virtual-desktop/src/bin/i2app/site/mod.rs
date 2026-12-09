@@ -37,12 +37,8 @@ fn application_assets(
         assets.insert(path, embedded::THREADS.to_vec().into());
     }
     mounts::overlay(&mut assets, live_files);
-    let files = assets
-        .keys()
-        .chain(live_files.keys())
-        .filter_map(|name| name.strip_prefix(mounts::PREFIX))
-        .collect::<Vec<_>>();
-    assets.insert("mounts.json".into(), serde_json::to_vec(&files)?.into());
+    let manifest = mounts::manifest(&assets, &mounts::Files::new(), "")?;
+    assets.insert(mounts::MANIFEST.into(), manifest);
     let runtime = if bundle.runtime.is_web() {
         "web"
     } else {

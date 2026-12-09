@@ -29,7 +29,10 @@
   <canvas id="wallpaper" aria-hidden="true"></canvas>
   <div id="icons" aria-label="Desktop applications"></div>
   <button id="version" type="button" data-version="{{VERSION}}" data-host-api="{{HOST_API}}">Desktop {{VERSION}}</button>
-  <p id="notice" role="status"></p>
+  <div id="notifications">
+    <p id="notice" role="status"></p>
+    <p id="slow-reads" role="status"></p>
+  </div>
 </main>
 <input id="package" type="file" accept=".i2app,application/zip" hidden>
 <dialog id="choose-package" aria-labelledby="choose-package-title">

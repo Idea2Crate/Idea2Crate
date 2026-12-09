@@ -9,9 +9,8 @@ use std::{
 };
 
 const TARGET: &str = "wasm32-unknown-unknown";
-const FILESYSTEM_ABI: u32 = 1;
+const MOUNTED_FILESYSTEM_ABIS: [u32; 2] = [1, 2];
 const THREADS_ABI: u32 = 1;
-const MOUNT_EXPORTS: [&str; 2] = ["i2app_mount_buffer_v1", "i2app_mount_file_v1"];
 const LINKER: &str = "I2APP_RUST_LLD";
 
 #[derive(Deserialize)]
@@ -72,7 +71,8 @@ pub fn print_path(options: CargoConfigOptions) -> Result<()> {
         )
     })?)?;
     if info.rustc_commit != commit
-        || info.filesystem_abi != FILESYSTEM_ABI
+        || !MOUNTED_FILESYSTEM_ABIS.contains(&info.filesystem_abi)
+        || (!threads && info.filesystem_abi != 1)
         || info.threads_abi != threads.then_some(THREADS_ABI)
         || info.revision.len() != 64
         || !info.revision.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -112,7 +112,11 @@ pub fn print_path(options: CargoConfigOptions) -> Result<()> {
         // The sysroot can be updated in place without changing the compiler commit.
         format!("--cfg=i2app_sysroot=\"{}\"", info.revision),
     ];
-    rustflags.extend(MOUNT_EXPORTS.map(|name| format!("-Clink-arg=--export={name}")));
+    rustflags.push("-Clink-arg=--export=i2app_mount_buffer_v1".into());
+    rustflags.push(format!(
+        "-Clink-arg=--export=i2app_mount_file_v{}",
+        info.filesystem_abi
+    ));
     if threads {
         rustflags.extend(
             [

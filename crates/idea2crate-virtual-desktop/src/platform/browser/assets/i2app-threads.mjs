@@ -1,7 +1,48 @@
 let spawn;
 let filesystemMemory;
 let sharedWorkspace = false;
+let mountRoot;
 const workspaceError = -9;
+
+// Synchronous Rust file reads run in the requesting Worker. The UI thread
+// never waits for the network.
+export function i2app_read_mount_v2(pathAddress, pathLength, offset, address, length) {
+  if (typeof document !== 'undefined') return -10;
+  try {
+    const pathBytes = new Uint8Array(filesystemMemory.buffer, pathAddress >>> 0, pathLength);
+    const path = new TextDecoder().decode(pathBytes.slice());
+    const target = new URL(path.split('/').map(encodeURIComponent).join('/'), mountRoot);
+    const start = Number(offset);
+    const end = start + length - 1;
+    const request = new XMLHttpRequest();
+    request.open('GET', target, false);
+    request.responseType = 'arraybuffer';
+    request.timeout = 30_000;
+    request.setRequestHeader('Range', `bytes=${start}-${end}`);
+    postMessage({type: 'mount-read', pending: true});
+    request.send();
+    if (request.status === 404) return -1;
+    if (request.status === 416 && /^bytes \*\/\d+$/.test(request.getResponseHeader('Content-Range') ?? '')) return 0;
+    if (![200, 206].includes(request.status)) return -2;
+    const bytes = new Uint8Array(request.response);
+    let chunk;
+    if (request.status === 206) {
+      const range = /^bytes (\d+)-(\d+)\/\d+$/.exec(request.getResponseHeader('Content-Range') ?? '');
+      if (!range || Number(range[1]) !== start || Number(range[2]) !== start + bytes.length - 1
+          || bytes.length > length) return -2;
+      chunk = bytes;
+    } else {
+      // A static host can ignore Range and send the entire file.
+      chunk = bytes.subarray(start, end + 1);
+    }
+    new Uint8Array(filesystemMemory.buffer, address >>> 0, chunk.length).set(chunk);
+    return chunk.length;
+  } catch {
+    return -2;
+  } finally {
+    postMessage({type: 'mount-read', pending: false});
+  }
+}
 
 export function i2app_workspace_available_v1() {
   return Number(sharedWorkspace);
@@ -70,7 +111,7 @@ export function i2app_thread_parallelism_v1() {
   return navigator.hardwareConcurrency ?? 0;
 }
 
-export function configureThreads(bindingsUrl, module, wasm) {
+export function configureThreads(bindingsUrl, module, wasm, filesUrl) {
   if (spawn) return;
   if (!(wasm.memory?.buffer instanceof SharedArrayBuffer)
       || typeof wasm.__wbindgen_thread_destroy !== 'function') {
@@ -78,10 +119,19 @@ export function configureThreads(bindingsUrl, module, wasm) {
   }
   filesystemMemory = wasm.memory;
   sharedWorkspace = window.parent !== window && typeof window.sandboxWorkspaceFiles === 'function';
+  const readers = new Set();
+  function reportRead(worker, pending) {
+    const wasReading = readers.size !== 0;
+    if (pending) readers.add(worker);
+    else readers.delete(worker);
+    const reading = readers.size !== 0;
+    if (reading !== wasReading) window.i2appMountReading?.(reading);
+  }
   let failed = false;
   function fail(message) {
     if (failed) return;
     failed = true;
+    window.i2appMountReading?.(false);
     // A panic or failed Worker startup can leave tasks waiting on shared state.
     // Discard the Wasm instance rather than running app code against that state.
     const url = new URL(location.href);
@@ -111,10 +161,13 @@ export function configureThreads(bindingsUrl, module, wasm) {
         case 'workspace':
           answerWorkspace(data).catch(() => {});
           break;
+        case 'mount-read':
+          if (!failed) reportRead(worker, data.pending);
+          break;
       }
     });
     try {
-      worker.postMessage({bindingsUrl, module, memory: wasm.memory, task, stack, sharedWorkspace});
+      worker.postMessage({bindingsUrl, module, memory: wasm.memory, task, stack, sharedWorkspace, filesUrl});
     } catch (error) {
       worker.terminate();
       throw error;
@@ -131,10 +184,11 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined'
   spawn = (task, stack) => postMessage({type: 'spawn', task, stack});
   self.addEventListener('message', async ({data}) => {
     try {
-      const {bindingsUrl, module, memory, task, stack} = data;
+      const {bindingsUrl, module, memory, task, stack, filesUrl} = data;
       const {default: init} = await import(bindingsUrl);
       const wasm = await init({module_or_path: module, memory, thread_stack_size: stack});
       filesystemMemory = wasm.memory;
+      mountRoot = filesUrl;
       sharedWorkspace = data.sharedWorkspace;
       wasm.i2app_run_thread_v1(task);
       wasm.__wbindgen_thread_destroy(0, 0, 0);

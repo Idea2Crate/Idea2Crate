@@ -41,6 +41,13 @@ function notice(message) {
   byId('notice').textContent = message;
 }
 
+function showSlowReads() {
+  const names = [...running.values()].filter(guest => guest.slowRead).map(guest => guest.app.name);
+  byId('slow-reads').textContent = names.length
+    ? `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} reading files…`
+    : '';
+}
+
 function tile(app, source) {
   const block = document.createElement('span');
   block.className = 'tile';
@@ -230,6 +237,7 @@ function close(id) {
   capture?.frames.get(guest.id)?.reject(Error('A window closed during desktop capture.'));
   workspaceFiles.closeGuest(guest.id);
   running.delete(id);
+  if (guest.slowRead) showSlowReads();
   clearTimeout(guest.timeout);
   guest.frame.remove();
   if (active === id) active = null;
@@ -537,7 +545,14 @@ window.addEventListener('message', async event => {
   } else if (type === 'appearance-ready') {
     if (captureRequester === guest) captureDialog.close();
     workspaceFiles.closeGuest(guest.id);
+    if (guest.slowRead) {
+      guest.slowRead = false;
+      showSlowReads();
+    }
     applyAppearance(guest);
+  } else if (type === 'slow-mount-read') {
+    guest.slowRead = event.data.pending === true;
+    showSlowReads();
   } else if (type === 'activate') {
     activate(guest);
   } else if (type === 'app-icon') {

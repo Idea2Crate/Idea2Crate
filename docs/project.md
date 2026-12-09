@@ -60,9 +60,10 @@ desktop API from their own installable packages. Files uses the same directory
 listing as the Notes picker. To open a file, the desktop sends the selected
 workspace path to Notes as egui file input. Notes opens it using standard Rust I/O.
 The desktop document owns the writable workspace.
-Package and command-line mounts are read-only snapshots with app-local
-copy-on-write. Ordinary Rust worker
-threads perform shared I/O without blocking the guest or desktop UI.
+Package and command-line mounts use app-local copy-on-write. The threaded
+standard library starts with a manifest of mount paths and sizes. Ordinary
+Rust worker threads read the requested byte ranges without blocking the UI.
+The HTTP host reads live file sizes when it serves a mount manifest.
 The `apps/` directory next to a built `i2app` executable contains preinstallable
 packages. The workspace's `apps/` directory contains application source.
 

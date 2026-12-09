@@ -102,9 +102,9 @@ export class LocalPackages {
     if (iconFile) allowed.add(icon);
     if (runtime === 'web') allowed.add('i2app-threads.mjs');
     else allowed.add(stem + '.data');
-    const paths = [];
-    for (const file of files.keys()) {
-      if (file.startsWith('files/')) paths.push(file.slice(6));
+    const mounts = Object.create(null);
+    for (const [file, {length}] of files) {
+      if (file.startsWith('files/')) mounts[file.slice(6)] = length;
       else if (!allowed.has(file) && !/^snippets\/.+\.m?js$/.test(file)) {
         throw Error(`Unexpected i2app file: ${file}`);
       }
@@ -113,7 +113,7 @@ export class LocalPackages {
       byte => byte.toString(16).padStart(2, '0')).join('');
     const icon_png = iconFile && new Uint8Array(await iconFile.arrayBuffer());
     return {app_id, name, app_version, host_api, desktop_settings: app.desktop_settings === true,
-      local: {name, entry, runtime, paths, read}, hash, icon_png};
+      local: {name, entry, runtime, mounts, read}, hash, icon_png};
   }
 
   async install(app) {
@@ -174,7 +174,7 @@ export class LocalPackages {
             .replace('{{APPLICATION_RUNTIME}}', app.runtime)
             .replace('{{APPLICATION_METADATA}}', () => metadata.outerHTML)], {type: 'text/html'});
         } else if (name === 'mounts.json') {
-          file = new Blob([JSON.stringify(app.paths)], {type: 'application/json'});
+          file = new Blob([JSON.stringify(app.mounts)], {type: 'application/json'});
         } else if (runtimeFiles.has(name)) {
           file = await this.#asset(name);
         } else {

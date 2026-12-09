@@ -63,7 +63,7 @@ pub async fn serve(
                     .is_some_and(|value| value.as_bytes() == host.as_bytes());
                 async move {
                     if matches_host {
-                        respond(request, &resources.0, &resources.1).await
+                        respond(request, resources).await
                     } else {
                         empty(StatusCode::FORBIDDEN)
                     }
@@ -145,7 +145,7 @@ async fn serve_connection<F, Fut>(
         .await;
 }
 
-async fn respond(request: Request, assets: &Assets, files: &mounts::Files) -> Response {
+async fn respond(request: Request, resources: Arc<(Assets, mounts::Files)>) -> Response {
     if request.method() != Method::GET && request.method() != Method::HEAD {
         return empty(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -187,6 +187,27 @@ async fn respond(request: Request, assets: &Assets, files: &mounts::Files) -> Re
     let mime = mime_guess::from_path(name)
         .first_raw()
         .unwrap_or("application/octet-stream");
+    let (assets, files) = &*resources;
+    if let Some(namespace) = name.strip_suffix(mounts::MANIFEST)
+        && assets.contains_key(name)
+    {
+        let prefix = format!("{namespace}{}", mounts::PREFIX);
+        if files
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(name, _)| name.starts_with(&prefix))
+        {
+            let namespace = namespace.to_owned();
+            return match spawn_blocking(move || {
+                mounts::manifest(&resources.0, &resources.1, &namespace)
+            })
+            .await
+            {
+                Ok(Ok(asset)) => send(&request, mime, asset, false),
+                _ => empty(StatusCode::INTERNAL_SERVER_ERROR),
+            };
+        }
+    }
     let asset = if let Some(asset) = assets.get(name) {
         asset.clone()
     } else if let Some(mounted) = files.get(name).cloned() {

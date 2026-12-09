@@ -16,7 +16,7 @@
 | `app.js`、`app.wasm` | Emscripten 构建的 ES 模块和 WASM，由 Emscripten 模块工厂初始化。 |
 | `app.data` | Emscripten 通过 `--preload-file` 生成的可选资源包，由应用绑定加载到该运行实例的文件系统。 |
 | `files/` | `.i2app` 中的资源文件，以及导出时通过 `--copy` 添加的文件，按应用逻辑路径保存。 |
-| `mounts.json`、`mounts.mjs` | 挂载清单和读取脚本。Virtual Desktop 从包内和本次导出添加的文件生成清单。 |
+| `mounts.json`、`mounts.mjs` | 挂载路径、大小和清单读取脚本。Virtual Desktop 从包内和本次导出添加的文件生成清单。 |
 | `emscripten.mjs` | Emscripten 的运行时初始化脚本。 |
 | `version.json` | 由 WASM、JS 入口或 `.i2app` 导出时提供的包元信息，包括入口文件、格式版本以及可用的构建版本。 |
 | `.nojekyll`、`LICENSE.txt` | 分别用于让 GitHub Pages 从分支直接发布静态文件，以及随站点分发 Virtual Desktop 的许可证。 |
@@ -29,8 +29,9 @@
    否则，浏览器注册导出的 Service Worker 并在接管后自动重载一次，再加载应用页。
    Worker 的作用域是导出目录，例如 GitHub Pages 的 `/repository/`。应用和桌面的会话数据保存在页面内存。
 2. `application.html` 导入 `launch.mjs` 和应用 JS。普通 WASM 由 `wasm-bindgen`
-   初始化。使用配套标准库的 Web 应用在 `start()` 前加载挂载清单，
-   从 `files/` 初始化只读快照。应用修改挂载文件时使用当前实例的内存副本，
+   初始化。使用新版线程标准库的 Web 应用在 `start()` 前仅加载挂载清单。
+   Rust 工作线程首次读取时从 `files/` 请求所需字节范围。静态服务器可返回完整文件作为回退。
+   旧版或单线程标准库在启动时下载挂载内容。应用修改挂载文件时使用当前实例的内存副本，
    页面重新加载时从发布的资源重建。
 3. Emscripten 分支调用 `emscripten.mjs`。脚本根据 `mounts.json` 下载文件，
    在运行时启动钩子中写入虚拟 `/workspace`，并把它设为工作目录。例如
