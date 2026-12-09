@@ -13,6 +13,7 @@ use crate::{BrowserSession, PointerSnapshot};
 pub(super) struct Viewports {
     windows: BTreeMap<ViewportId, Window>,
     events: BTreeMap<ViewportId, Vec<Event>>,
+    pasted: Vec<(ViewportId, Event)>,
     input: RawInput,
     position: Option<Pos2>,
     hover: Option<ViewportId>,
@@ -107,7 +108,6 @@ struct Output {
     pointer: Option<PointerSnapshot>,
     focus_request: Option<FocusRequest>,
     root_paste: bool,
-    pasted: Vec<(ViewportId, Event)>,
 }
 
 enum FocusRequest {
@@ -262,13 +262,9 @@ impl Viewports {
                 .events
                 .extend(super::host::request_paste(sandbox, ViewportId::ROOT));
         }
-        if let Some(pasted) =
-            ctx.with_plugin::<Output, _>(|plugin| std::mem::take(&mut plugin.pasted))
-        {
-            for (target, event) in pasted {
-                let child = (target != ViewportId::ROOT).then_some(target);
-                push_event(input, &mut self.events, child, event);
-            }
+        for (target, event) in self.pasted.drain(..) {
+            let child = (target != ViewportId::ROOT).then_some(target);
+            push_event(input, &mut self.events, child, event);
         }
         for (&id, window) in &mut self.windows {
             window.info.focused = Some(input.focused && self.focus == Some(id));
@@ -545,12 +541,12 @@ impl Viewports {
             .take_if(|(target, _)| !self.windows.contains_key(target));
     }
 
-    pub(super) fn paste_into(&self, ctx: &Context, viewport: u64, event: Event) {
+    pub(super) fn paste_into(&mut self, viewport: u64, event: Event) {
         if let Some(target) = std::iter::once(ViewportId::ROOT)
             .chain(self.windows.keys().copied())
             .find(|id| id.0.value() == viewport)
         {
-            ctx.with_plugin::<Output, _>(|plugin| plugin.pasted.push((target, event)));
+            self.pasted.push((target, event));
         }
     }
 }

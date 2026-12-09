@@ -102,7 +102,10 @@ pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
         Some("render-capture") => {
             if let Some(id) = value(data, "id") {
                 ctx.request_screenshot(move |image| {
-                    let _ = post(&capture_message(&id, &image));
+                    let _ = post(
+                        "capture-frame",
+                        image_fields(&image).into_iter().chain([("id", id.into())]),
+                    );
                 });
             }
         }
@@ -110,54 +113,50 @@ pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
     }
 }
 
-fn post(message: &JsValue) -> Result<(), JsValue> {
+fn object(fields: impl IntoIterator<Item = (&'static str, JsValue)>) -> Result<Object, JsValue> {
+    let object = Object::new();
+    for (key, value) in fields {
+        Reflect::set(&object, &key.into(), &value)?;
+    }
+    Ok(object)
+}
+
+fn post(
+    kind: &str,
+    fields: impl IntoIterator<Item = (&'static str, JsValue)>,
+) -> Result<(), JsValue> {
+    let message = object([("type", kind.into())].into_iter().chain(fields))?;
     let global = js_sys::global();
     Reflect::get(&global, &"postMessage".into())?
         .dyn_into::<Function>()?
-        .call1(&global, message)?;
+        .call1(&global, &message)?;
     Ok(())
 }
 
-fn image_message(image: &egui::ColorImage) -> Object {
+fn image_fields(image: &egui::ColorImage) -> [(&'static str, JsValue); 3] {
     let bytes = image
         .as_raw()
         .as_chunks::<4>()
         .0
         .iter()
-        .flat_map(|pixel| {
-            egui::Color32::from_rgba_premultiplied(pixel[0], pixel[1], pixel[2], pixel[3])
-                .to_srgba_unmultiplied()
+        .flat_map(|&[r, g, b, a]| {
+            egui::Color32::from_rgba_premultiplied(r, g, b, a).to_srgba_unmultiplied()
         })
         .collect::<Vec<_>>();
-    let pixels = Uint8Array::from(bytes.as_slice());
-    let message = Object::new();
-    for (name, value) in [
+    [
         ("width", JsValue::from_f64(image.width() as f64)),
         ("height", JsValue::from_f64(image.height() as f64)),
-        ("pixels", pixels.into()),
-    ] {
-        let _ = Reflect::set(&message, &JsValue::from_str(name), &value);
-    }
-    message
-}
-
-fn capture_message(id: &str, image: &egui::ColorImage) -> Object {
-    let message = image_message(image);
-    let _ = Reflect::set(&message, &"type".into(), &"capture-frame".into());
-    let _ = Reflect::set(&message, &"id".into(), &id.into());
-    message
+        ("pixels", Uint8Array::from(bytes.as_slice()).into()),
+    ]
 }
 
 pub(crate) fn write_clipboard(clipboard: Option<&Clipboard>) -> Result<(), JsValue> {
     let value = match clipboard {
         Some(Clipboard::Text(text)) => JsValue::from_str(text),
-        Some(Clipboard::Image(image)) => image_message(image).into(),
+        Some(Clipboard::Image(image)) => object(image_fields(image))?.into(),
         None => JsValue::NULL,
     };
-    let message = Object::new();
-    Reflect::set(&message, &"type".into(), &"clipboard-write".into())?;
-    Reflect::set(&message, &"value".into(), &value)?;
-    post(&message)
+    post("clipboard-write", [("value", value)])
 }
 
 pub(super) fn request_paste(
@@ -167,36 +166,36 @@ pub(super) fn request_paste(
     if !session.0.lock().hosted {
         return session.paste_event();
     }
-    let message = Object::new();
-    let _ = Reflect::set(&message, &"type".into(), &"clipboard-read".into());
-    let _ = Reflect::set(
-        &message,
-        &"viewport".into(),
-        &viewport.0.value().to_string().into(),
+    let _ = post(
+        "clipboard-read",
+        [("viewport", viewport.0.value().to_string().into())],
     );
-    let _ = post(&message);
     None
 }
 
 pub(super) fn paste_event(value: JsValue) -> Option<egui::Event> {
-    if let Some(text) = value.as_string() {
-        return Some(egui::Event::Paste(text));
-    }
+    value
+        .as_string()
+        .map(egui::Event::Paste)
+        .or_else(|| decode_image(&value, usize::MAX).map(egui::Event::PasteImage))
+}
+
+fn decode_image(value: &JsValue, max_side: usize) -> Option<Arc<egui::ColorImage>> {
     let dimension = |key: &str| {
-        let value = Reflect::get(&value, &key.into()).ok()?.as_f64()?;
-        (value >= 1.0 && value <= u32::MAX as f64 && value.fract() == 0.0).then_some(value as usize)
+        let value = Reflect::get(value, &key.into()).ok()?.as_f64()?;
+        (value >= 1.0 && value <= max_side as f64 && value.fract() == 0.0).then_some(value as usize)
     };
     let size = [dimension("width")?, dimension("height")?];
-    let pixels = Reflect::get(&value, &"pixels".into())
+    let pixels = Reflect::get(value, &"pixels".into())
         .ok()?
         .dyn_into::<Uint8Array>()
         .ok()?;
     let length = size[0].checked_mul(size[1])?.checked_mul(4)?;
     (length == pixels.length() as usize).then(|| {
-        egui::Event::PasteImage(Arc::new(egui::ColorImage::from_rgba_unmultiplied(
+        Arc::new(egui::ColorImage::from_rgba_unmultiplied(
             size,
             &pixels.to_vec(),
-        )))
+        ))
     })
 }
 
@@ -216,21 +215,8 @@ async fn receive_workspace(ctx: &egui::Context) -> Result<CapturedDesktop, JsVal
     let bridge =
         Reflect::get(global.as_ref(), &"sandboxCaptureDesktop".into())?.dyn_into::<Function>()?;
     let result = JsFuture::from(Promise::resolve(&bridge.call0(&JsValue::UNDEFINED)?)).await?;
-    let dimension = |key: &str| -> Option<usize> {
-        let value = Reflect::get(&result, &JsValue::from_str(key))
-            .ok()?
-            .as_f64()?;
-        (value >= 1.0 && value <= ctx.input(|input| input.max_texture_side) as f64)
-            .then_some(value as usize)
-    };
-    let width = dimension("width").ok_or("invalid capture width")?;
-    let height = dimension("height").ok_or("invalid capture height")?;
-    let pixels = Reflect::get(&result, &"pixels".into())?
-        .dyn_into::<Uint8Array>()?
-        .to_vec();
-    if pixels.len() != width * height * 4 {
-        return Err("invalid capture buffer".into());
-    }
+    let pixels = decode_image(&result, ctx.input(|input| input.max_texture_side))
+        .ok_or("invalid desktop capture")?;
     let zoom = ctx.zoom_factor();
     let windows = Array::from(&Reflect::get(&result, &"windows".into())?)
         .iter()
@@ -243,36 +229,29 @@ async fn receive_workspace(ctx: &egui::Context) -> Result<CapturedDesktop, JsVal
             ))
         })
         .collect();
-    Ok(CapturedDesktop {
-        pixels: Arc::new(egui::ColorImage::from_rgba_unmultiplied(
-            [width, height],
-            &pixels,
-        )),
-        windows,
-    })
+    Ok(CapturedDesktop { pixels, windows })
 }
 
 pub(super) fn publish_icon(icon: Option<&egui::IconData>) -> Result<(), JsValue> {
-    let message = Object::new();
-    Reflect::set(&message, &"type".into(), &"app-icon".into())?;
-    if let Some(icon) = icon {
-        const MAX_SIDE: u32 = 512;
-        let (width, height) = (icon.width, icon.height);
-        if !(1..=MAX_SIDE).contains(&width)
-            || !(1..=MAX_SIDE).contains(&height)
-            || icon.rgba.len() != (width * height * 4) as usize
-        {
-            return Ok(());
-        }
-        Reflect::set(&message, &"width".into(), &width.into())?;
-        Reflect::set(&message, &"height".into(), &height.into())?;
-        Reflect::set(
-            &message,
-            &"rgba".into(),
-            &Uint8Array::from(icon.rgba.as_slice()),
-        )?;
+    let Some(icon) = icon else {
+        return post("app-icon", []);
+    };
+    const MAX_SIDE: u32 = 512;
+    let (width, height) = (icon.width, icon.height);
+    if !(1..=MAX_SIDE).contains(&width)
+        || !(1..=MAX_SIDE).contains(&height)
+        || icon.rgba.len() != (width * height * 4) as usize
+    {
+        return Ok(());
     }
-    post(&message)
+    post(
+        "app-icon",
+        [
+            ("width", width.into()),
+            ("height", height.into()),
+            ("rgba", Uint8Array::from(icon.rgba.as_slice()).into()),
+        ],
+    )
 }
 
 /// Desktop appearance for apps granted the desktop-settings permission.

@@ -83,8 +83,6 @@ export function startApp(canvas, address, receive, {observe, generation, reset, 
         document.addEventListener('visibilitychange', updateMonitoring, {signal});
         updateMonitoring();
       }
-    } else if (data.type === 'layers') {
-      receive({...data, api: '1.0'});
     } else if (data.type === 'probe-reply' && data.id === probeId) {
       resetProbe();
       probeTimer = setTimeout(probeWorker, probeInterval);

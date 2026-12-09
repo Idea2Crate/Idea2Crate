@@ -215,7 +215,7 @@ function start(app, generation = 0) {
     const guest = {app, id, surface, layers: [], filesToOpen: []};
     clip(guest);
     guest.timeout = setTimeout(() => {
-      startupFailed(guest, `${app.name} did not connect to Desktop API ${app.host_api}. Rebuild the Web entry with Virtual Desktop.`);
+      startupFailed(guest, `${app.name} did not produce its first frame. Rebuild the Web entry with Virtual Desktop.`);
     }, 15000);
     running.set(app.app_id, guest);
     desktop.append(surface);
@@ -443,13 +443,6 @@ async function desktopSetting(guest, action, value) {
   }
 }
 
-function compatible(required, available) {
-  if (typeof available !== 'string') return false;
-  const [major, minor] = required.split('.').map(Number);
-  const [actualMajor, actualMinor] = available.split('.').map(Number);
-  return major === actualMajor && actualMinor >= minor;
-}
-
 function captureFrame(guest, data) {
   const receiver = capture?.id === data.id && capture.frames.get(guest.id);
   if (!receiver) return;
@@ -492,7 +485,7 @@ async function requestCapturePermission(requester) {
   }
 }
 
-async function captureWorkspace(requester, requestId) {
+async function captureWorkspace(requester) {
   if (requester.app.app_id !== active) throw Error('Focus the application before capturing the desktop.');
   if (capture || captureRequester) throw Error('A desktop capture is already in progress.');
   await requestCapturePermission(requester);
@@ -549,8 +542,7 @@ async function captureWorkspace(requester, requestId) {
       return layer.window && validRect(rect) ? [rect] : [];
     }));
     const pixels = new Uint8Array(draw.getImageData(0, 0, width, height).data.buffer);
-    send(requester, {type: 'capture-result', id: requestId, value: {width, height, pixels, windows}},
-      [pixels.buffer]);
+    return {width, height, pixels, windows};
   } finally {
     clearTimeout(timer);
     capture = null;
@@ -560,14 +552,13 @@ async function captureWorkspace(requester, requestId) {
 async function receiveGuest(guest, data) {
   if (!data || running.get(guest.app.app_id) !== guest) return;
   const {type} = data;
-  if (type === 'layers' && compatible(guest.app.host_api, data.api) && Array.isArray(data.layers)) {
+  if (type === 'layers' && Array.isArray(data.layers)) {
     clearTimeout(guest.timeout);
     guest.ready = true;
     for (const path of guest.filesToOpen.splice(0)) send(guest, {type: 'open-file', path});
     const windows = guest.layers.filter(layer => layer.window).length;
     guest.layers = data.layers.slice(0, 128).filter(layer => validRect(layer?.rect));
     clip(guest);
-    if (guest.app.app_id === startupApp) guest.surface.dataset.ready = '';
     if (active === guest.app.app_id) renderMenu();
     if (guest.layers.filter(layer => layer.window).length !== windows) applicationsChanged();
   } else if (type === 'appearance-ready') {
@@ -578,25 +569,17 @@ async function receiveGuest(guest, data) {
     setGuestIcon(guest, data);
   } else if (type === 'startup-error') {
     startupFailed(guest, `${guest.app.name}: ${String(data.message).slice(0, 350)}`);
-  } else if (type === 'settings') {
-    const {id, action, value} = data;
-    const outcome = {type: 'settings-result', id};
+  } else if (type === 'settings' || type === 'capture') {
+    const outcome = {type: `${type}-result`, id: data.id};
     try {
-      outcome.value = await desktopSetting(guest, action, value);
+      outcome.value = type === 'settings' ? await desktopSetting(guest, data.action, data.value) :
+        await captureWorkspace(guest);
     } catch (error) {
       outcome.error = error.message;
     }
-    send(guest, outcome);
-  } else if (type === 'capture') {
-    try {
-      await captureWorkspace(guest, data.id);
-    } catch (error) {
-      send(guest, {type: 'capture-result', id: data.id, error: error.message});
-    }
+    send(guest, outcome, type === 'capture' && outcome.value ? [outcome.value.pixels.buffer] : undefined);
   } else if (type === 'capture-frame') {
     captureFrame(guest, data);
-  } else if (type === 'install' && data.file instanceof File) {
-    install(data.file);
   }
 }
 

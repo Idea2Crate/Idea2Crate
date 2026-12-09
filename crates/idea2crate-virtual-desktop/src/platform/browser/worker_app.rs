@@ -150,9 +150,7 @@ impl WorkerApp {
         };
         if let Some(viewport) = viewport {
             if let Ok(viewport) = viewport.parse() {
-                self.app
-                    .viewports
-                    .paste_into(&self.context, viewport, event);
+                self.app.viewports.paste_into(viewport, event);
             }
         } else {
             self.input.events.push(event);

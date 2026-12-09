@@ -281,22 +281,15 @@ fn read_version(source: &mut ZipArchive<impl Read + Seek>) -> Result<Version> {
     let manifest = source
         .by_name(MANIFEST)
         .map_err(|error| format!("could not read {MANIFEST}: {error}"))?;
-    let invalid_manifest = |error| format!("invalid {MANIFEST}: {error}");
-    let metadata: serde_json::Value =
-        serde_json::from_reader(manifest).map_err(invalid_manifest)?;
-    let format_version = metadata["format_version"]
-        .as_u64()
-        .ok_or("version.json must contain an integer format_version")?;
-    if ![FORMAT_VERSION, INSTALLABLE_FORMAT]
-        .map(u64::from)
-        .contains(&format_version)
-    {
+    let metadata: Version = serde_json::from_reader(manifest)
+        .map_err(|error| format!("invalid {MANIFEST}: {error}"))?;
+    let format_version = metadata.format_version;
+    if ![FORMAT_VERSION, INSTALLABLE_FORMAT].contains(&format_version) {
         return Err(format!(
             "unsupported bundle format {format_version}; supported formats are {FORMAT_VERSION} and {INSTALLABLE_FORMAT}"
         )
         .into());
     }
-    let metadata: Version = serde_json::from_value(metadata).map_err(invalid_manifest)?;
     if metadata.format_version == FORMAT_VERSION && metadata.application.is_some() {
         return Err("application metadata requires format 2".into());
     }

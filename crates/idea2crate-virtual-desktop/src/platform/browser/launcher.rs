@@ -165,9 +165,6 @@ impl App for DesktopApp {
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        if self.desktop.is_hosted() {
-            return [0.0; 4];
-        }
         self.instance.clear_color(visuals)
     }
 
