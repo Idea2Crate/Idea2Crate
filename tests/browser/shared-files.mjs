@@ -19,7 +19,7 @@ async function open(page, id) {
   await page.locator(`#dock button[data-app-id="${id}"]`).click();
   const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
   await app.ready();
-  await page.waitForFunction(selector => document.querySelector(selector).style.clipPath.startsWith('path'), app.canvas);
+  await app.waitForSnapshot(state => state.windows.length > 0);
   return app;
 }
 

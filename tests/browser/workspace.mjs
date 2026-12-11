@@ -92,18 +92,17 @@ try {
     const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
     try {
       await app.ready();
+      await app.waitForSnapshot(state => state.windows.length > 0);
     } catch (error) {
       console.error(id, page.url(), await page.locator('#notice').textContent(), errors, failedRequests);
       throw error;
     }
-    await page.waitForFunction(selector => document.querySelector(selector).style.clipPath.startsWith('path'), app.canvas);
     assert.equal(await page.locator('iframe').count(), 0);
     return app;
   }
   const notesApp = await open(appIds.notes);
   const canvas = await notesApp.surface().boundingBox();
   const notesWindow = (await notesApp.snapshot()).windows[0];
-  assert.ok(notesWindow);
   const [left, top] = notesWindow.bounds;
   const sampleY = Math.floor(canvas.y + top + 96);
   async function assertWallpaperAt(x, y, reason) {
