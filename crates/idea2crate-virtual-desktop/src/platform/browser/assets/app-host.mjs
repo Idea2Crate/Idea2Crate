@@ -133,7 +133,7 @@ export function startApp(canvas, address, app, receive, {observe, generation, re
     const wasmModule = await modules.get(app);
     signal.throwIfAborted();
     send({type: 'start', canvas: offscreen, bindingsUrl, wasmModule, title: canvas.title,
-      size: size(), generation, observe}, [offscreen]);
+      languages: navigator.languages, size: size(), generation, observe}, [offscreen]);
     resize.observe(canvas);
   }
   Promise.resolve().then(boot).catch(error => fail(error.message));

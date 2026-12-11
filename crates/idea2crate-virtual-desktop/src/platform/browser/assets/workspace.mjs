@@ -20,6 +20,7 @@ const installer = byId('install');
 const packageChooser = byId('choose-package');
 const captureDialog = byId('capture-permission');
 const activeMenu = byId('active-menu');
+const contextMenu = byId('context-menu');
 const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byId('version').dataset.hostApi);
 const sessionPath = `session/${pageToken()}/`;
 const apps = new Map();
@@ -55,7 +56,7 @@ function notice(message) {
 function updateClipboardButton() {
   clipboardButton.disabled = !clipboard.available;
   clipboardButton.setAttribute('aria-pressed', String(clipboard.connected));
-  clipboardButton.title = !clipboard.available ? t('clipboardUnavailable') :
+  byId('clipboard-tip').textContent = !clipboard.available ? t('clipboardUnavailable') :
     clipboard.connected ? t('clipboardConnected') :
       t('clipboardLocal');
 }
@@ -122,6 +123,7 @@ function shortcut(app, inDock) {
 }
 
 function renderShortcuts() {
+  contextMenu.hidePopover();
   dock.replaceChildren(...[...apps.values()].map(app => shortcut(app, true)));
   icons.replaceChildren(...[...apps.values()].map(app => shortcut(app, false)));
   scheduleDesktopPaint();
@@ -149,6 +151,20 @@ function setGuestIcon(guest, {width, height, rgba}) {
   scheduleDesktopPaint();
 }
 
+function windowButtons(guest, windows) {
+  return windows.map(layer => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = layer.title;
+    button.dataset.windowId = layer.window;
+    button.onclick = () => {
+      activate(guest);
+      send(guest, {type: 'focus', window: layer.window});
+    };
+    return button;
+  });
+}
+
 function renderMenu() {
   const guest = running.get(active);
   for (const button of dock.children) button.toggleAttribute('data-active', button.dataset.appId === active);
@@ -164,18 +180,7 @@ function renderMenu() {
   menuWindows = signature;
   byId('active-name').textContent = guest.app.name;
   byId('uninstall').disabled = !canUninstall(guest.app);
-  byId('active-windows').replaceChildren(...windows.map(layer => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = layer.title;
-    button.dataset.windowId = layer.window;
-    button.addEventListener('click', () => {
-      activate(guest);
-      send(guest, {type: 'focus', window: layer.window});
-      activeMenu.open = false;
-    });
-    return button;
-  }));
+  byId('active-windows').replaceChildren(...windowButtons(guest, windows));
 }
 
 function send(guest, message, transfer) {
@@ -720,13 +725,15 @@ document.addEventListener('drop', event => {
   install(event.dataTransfer.files[0]);
 });
 byId('version').onclick = () => byId('about').showModal();
-byId('minimize').onclick = () => {
-  const guest = running.get(active);
-  if (guest) guest.surface.hidden = true;
-  active = null;
+function minimize(id) {
+  const guest = running.get(id);
+  if (!guest) return;
+  guest.surface.hidden = true;
+  if (active === id) active = null;
   renderMenu();
   applicationsChanged();
-};
+}
+byId('minimize').onclick = () => minimize(active);
 byId('close-app').onclick = () => close(active);
 byId('uninstall').onclick = async () => {
   try {
@@ -741,6 +748,84 @@ document.querySelector('.menus').addEventListener('click', event => {
     if (menu) menu.open = false;
   }
 });
+
+function showContextMenu(event) {
+  if (event.defaultPrevented || event.target.closest('.app-surface')) return;
+  event.preventDefault();
+  for (const menu of document.querySelectorAll('.menus details[open]')) menu.open = false;
+  const shortcut = event.target.closest('button[data-app-id]');
+  const app = apps.get(shortcut?.dataset.appId);
+  const inDock = Boolean(event.target.closest('header'));
+  contextMenu.replaceChildren();
+  contextMenu.setAttribute('aria-label', app?.name ?? t(inDock ? 'dock' : 'desktop'));
+
+  function item(action, label, run, disabled = false) {
+    const button = document.createElement('button');
+    button.dataset.action = action;
+    button.textContent = label;
+    button.disabled = disabled;
+    button.onclick = async () => {
+      try { await run(); } catch (error) { notice(error.message); }
+    };
+    contextMenu.append(button);
+  }
+  const separator = () => contextMenu.append(document.createElement('hr'));
+  if (app) {
+    const id = app.app_id;
+    const guest = running.get(id);
+    item('open', t(!guest ? 'openApp' : guest.surface.hidden ? 'restore' : 'switchTo'), () => open(app));
+    if (guest) {
+      const windows = guest.layers.filter(layer => layer.window && layer.title);
+      if (windows.length > 1) {
+        separator();
+        contextMenu.append(...windowButtons(guest, windows));
+      }
+      separator();
+      if (!guest.surface.hidden) item('minimize', t('minimize'), () => minimize(id));
+      item('close', t('closeApplication'), () => close(id));
+    }
+    separator();
+    item('uninstall', t('uninstall'), () => uninstall(app), !canUninstall(app));
+  } else {
+    for (const id of inDock ? ['task-manager', 'app-manager', 'settings'] : ['files', 'settings']) {
+      const tool = apps.get('org.idea2crate.' + id);
+      if (tool?.preinstalled) item(id, tool.name, () => open(tool));
+    }
+    if (contextMenu.childElementCount) separator();
+    item('install', t('installMenu'), () => picker.click());
+    if (inDock) {
+      item('clipboard', t(clipboard.connected ? 'disconnectClipboard' : 'connectClipboard'),
+        () => setSystemClipboard(!clipboard.connected), !clipboard.available);
+    } else {
+      item('about', t('aboutDesktop'), () => byId('about').showModal());
+    }
+  }
+  for (const button of contextMenu.querySelectorAll('button')) button.setAttribute('role', 'menuitem');
+  contextMenu.showPopover();
+  const {width, height} = contextMenu.getBoundingClientRect();
+  const fit = (point, limit) => Math.max(6, Math.min(point, limit - 6));
+  contextMenu.style.left = fit(event.clientX, innerWidth - width) + 'px';
+  contextMenu.style.top = fit(event.clientY, innerHeight - height) + 'px';
+  contextMenu.querySelector('button:enabled').focus({preventScroll: true});
+}
+
+desktop.addEventListener('contextmenu', showContextMenu);
+document.querySelector('header').addEventListener('contextmenu', showContextMenu);
+contextMenu.addEventListener('toggle', () => {
+  if (!contextMenu.matches(':popover-open')) contextMenu.replaceChildren();
+});
+contextMenu.addEventListener('click', event => {
+  if (event.target.closest('button:enabled')) contextMenu.hidePopover();
+}, true);
+contextMenu.addEventListener('keydown', event => {
+  const buttons = [...contextMenu.querySelectorAll('button:enabled')];
+  const index = buttons.indexOf(document.activeElement);
+  const next = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: -1}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  buttons.at(next % buttons.length).focus();
+});
+window.addEventListener('resize', () => contextMenu.hidePopover());
 window.addEventListener('pageshow', event => {
   if (event.persisted) location.reload();
 });
@@ -763,6 +848,7 @@ icons.addEventListener('error', scheduleDesktopPaint, true);
 try {
   const {packages, development} = await (await fetch('./catalog.json')).json();
   for (const app of packages) {
+    if (app.preinstalled) app.name = t(app.app_id);
     apps.set(app.app_id, app);
   }
   for (const app of development) apps.set(app.app_id, {...app, development: true});

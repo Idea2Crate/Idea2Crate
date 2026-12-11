@@ -1,5 +1,4 @@
 // Run one egui app on a canvas transferred from the desktop document.
-import {initializeWeb} from './launch.mjs';
 
 let app;
 let size;
@@ -79,9 +78,16 @@ self.onmessage = async ({data}) => {
   try {
     switch (data.type) {
       case 'start': {
-        const {canvas, bindingsUrl, wasmModule, title, generation, observe} = data;
+        const {canvas, bindingsUrl, wasmModule, title, generation, observe, languages} = data;
         size = data.size;
-        const {default: init, start_worker} = await import(bindingsUrl);
+        // A Worker may inherit the browser profile's locale instead of the page's.
+        Object.defineProperties(navigator, {
+          language: {value: languages[0]},
+          languages: {value: Object.freeze(languages)},
+        });
+        const [{initializeWeb}, {default: init, start_worker}] = await Promise.all([
+          import('./launch.mjs'), import(bindingsUrl),
+        ]);
         if (!start_worker) throw Error('Rebuild this app with the Virtual Desktop Worker entry.');
         if (!await initializeWeb(init, wasmModule, bindingsUrl, true)) return;
         app = start_worker(canvas, title, generation, observe);
