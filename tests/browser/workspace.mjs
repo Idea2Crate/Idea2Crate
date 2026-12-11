@@ -75,6 +75,18 @@ try {
   }
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
 
+  async function enabled(app, key) {
+    await app.waitForSnapshot(state => state.controls.some(control =>
+      control.key === key && !control.disabled));
+    return app.byKey(key);
+  }
+
+  async function select(app, key) {
+    await (await enabled(app, key)).click();
+    await app.waitForSnapshot(state => state.controls.some(control =>
+      control.key === key && control.checked));
+  }
+
   async function open(id) {
     await dock.locator(`button[data-app-id="${id}"]`).click();
     const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
@@ -137,14 +149,10 @@ try {
   const settingsApp = await open(appIds.settings);
   assert.equal(new URL(await notesApp.address()).origin, new URL(url).origin);
   assert.equal(new URL(await settingsApp.address()).origin, new URL(url).origin);
-  await settingsApp.byKey('Tide').read();
-  await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.key === 'Moss' && !control.disabled));
-  await settingsApp.byKey('Moss').click();
+  await enabled(settingsApp, 'Tide');
+  await (await enabled(settingsApp, 'Moss')).click();
   await page.waitForFunction(() => document.querySelector('#desktop').dataset.wallpaper === 'moss');
-  await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.key === 'Dark' && !control.disabled));
-  await settingsApp.byKey('Dark').click();
+  await (await enabled(settingsApp, 'Dark')).click();
   await page.waitForFunction(() => document.documentElement.dataset.appearance === 'dark');
   assert.equal((await notesApp.byKey('NoteText').read()).value, 'Still running');
 
@@ -161,10 +169,9 @@ try {
     const pixels = document.querySelector('#wallpaper').getContext('2d').getImageData(0, 0, 1, 1).data;
     return pixels.every((channel, index) => channel === color[index]);
   }, color);
-  await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.key === 'ChooseImage' && !control.disabled));
+  const chooseButton = await enabled(settingsApp, 'ChooseImage');
   const chooseImage = page.waitForEvent('filechooser');
-  await settingsApp.byKey('ChooseImage').click();
+  await chooseButton.click();
   const picker = page.locator('#wallpaper-picker');
   await Promise.race([chooseImage, picker.waitFor().then(() =>
     picker.locator('#wallpaper-picker-file').click())]);
@@ -223,19 +230,13 @@ try {
   const first = await open(appIds.devNotes);
   const second = await open(appIds.settings);
   assert.notEqual(new URL(await first.address()).pathname, new URL(await second.address()).pathname);
-  assert.equal((await first.byKey('NoteText').read()).value, '');
+  const firstText = await enabled(first, 'NoteText');
+  assert.equal((await firstText.read()).value, '');
   const manager = await open(appIds.manager);
-  await manager.waitForSnapshot(state => state.controls
-    .some(control => control.key === appIds.settings));
-  async function selectApp(id) {
-    await manager.byKey(id).click();
-    await manager.waitForSnapshot((state, id) =>
-      state.controls.some(control => control.key === id && control.checked), id);
-  }
-  await selectApp(appIds.manager);
+  await select(manager, appIds.manager);
   assert.ok((await manager.byKey('Uninstall').read()).disabled);
   for (const id of [appIds.settings, appIds.devNotes]) {
-    await selectApp(id);
+    await select(manager, id);
     page.once('dialog', dialog => dialog.accept());
     await manager.byKey('Uninstall').click();
     await dock.locator(`button[data-app-id="${id}"]`).waitFor({state: 'detached'});
@@ -248,7 +249,7 @@ try {
   await consent.locator('button[value="deny"]').click();
   await declined;
   const trustedSettings = await open(appIds.settings);
-  await trustedSettings.byKey('Security').click();
+  await select(trustedSettings, 'Security');
   const clipboardMode = page.locator('#system-clipboard');
   const settingsClipboard = trustedSettings.byKey('SystemClipboard');
   const waitClipboard = checked => trustedSettings.waitForSnapshot(state => state.controls.some(control =>
@@ -261,13 +262,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#system-clipboard').getAttribute('aria-pressed') === 'false');
 
   const source = await open(appIds.notes);
-  const sourceText = source.byKey('NoteText');
+  const sourceText = await enabled(source, 'NoteText');
   await sourceText.fill('Copied between APPs');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('ControlOrMeta+c');
   await source.waitForSnapshot(state => state.clipboard_has_text);
   const target = await open(appIds.other);
-  const targetText = target.byKey('NoteText');
+  const targetText = await enabled(target, 'NoteText');
   await targetText.fill('');
   await page.keyboard.press('ControlOrMeta+v');
   await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Copied between APPs'));
@@ -298,24 +299,12 @@ try {
   await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Paste from system'));
   await clipboardMode.click();
   await open(appIds.settings);
-  async function changePermission(action, permission) {
-    const key = `${action}:${appIds.notes}`;
-    await trustedSettings.waitForSnapshot((state, key) =>
-      state.controls.some(control =>
-        control.key === key && !control.disabled), key);
-    await trustedSettings.settle();
-    await trustedSettings.byKey(key).click();
-    await trustedSettings.settle();
-    const current = await (await appWorker(trustedSettings)).evaluate(async () =>
-      JSON.parse(await self.sandboxDesktopSettings('screen-capture-permissions')));
-    assert.equal(current.find(app => app.app_id === 'org.idea2crate.notes').permission, permission);
-  }
-  await changePermission('Allow', 'allow');
+  await select(trustedSettings, `Allow:${appIds.notes}`);
   await dock.locator(`button[data-app-id="${appIds.notes}"]`).click();
   assert.ok((await capture(requestingApp)).windowCount >= 2);
   assert.equal(await consent.evaluate(dialog => dialog.open), false);
   await dock.locator(`button[data-app-id="${appIds.settings}"]`).click();
-  await changePermission('Deny', 'deny');
+  await select(trustedSettings, `Deny:${appIds.notes}`);
   await dock.locator(`button[data-app-id="${appIds.notes}"]`).click();
   await assert.rejects(capture(requestingApp));
   const originalUrl = await requestingApp.address();
