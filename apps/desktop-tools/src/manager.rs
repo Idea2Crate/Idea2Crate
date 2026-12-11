@@ -1,4 +1,5 @@
 use eframe::egui;
+use idea2crate_ui::{Text, tag};
 use idea2crate_virtual_desktop::web::{DesktopSettings, DesktopTask, InstalledApplication};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::JsValue;
@@ -105,9 +106,9 @@ impl eframe::App for Manager {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         egui::RichText::new(if self.installed {
-                            "Installed applications"
+                            Text::InstalledApplications.get()
                         } else {
-                            "Running applications"
+                            Text::RunningApplications.get()
                         })
                         .size(15.0)
                         .strong(),
@@ -116,7 +117,7 @@ impl eframe::App for Manager {
                         && ui
                             .add_enabled(
                                 !state.busy,
-                                egui::Button::new("Install…")
+                                egui::Button::new(Text::Install.get())
                                     .min_size([76.0, 26.0].into())
                                     .fill(ui.visuals().selection.bg_fill),
                             )
@@ -144,18 +145,18 @@ impl eframe::App for Manager {
                 ui.horizontal_wrapped(|ui| {
                     let count = state.apps.len() + state.tasks.len();
                     ui.weak(if count == 1 {
-                        "1 application".to_owned()
+                        Text::OneApplication.get().to_owned()
                     } else {
-                        format!("{count} applications")
+                        Text::ApplicationCount.with(count)
                     });
                     ui.add_enabled_ui(!state.busy, |ui| {
                         if ui
                             .add_enabled(
                                 target.is_some(),
                                 egui::Button::new(if self.installed {
-                                    "Open"
+                                    Text::Open.get()
                                 } else {
-                                    "Switch to"
+                                    Text::SwitchTo.get()
                                 }),
                             )
                             .clicked()
@@ -164,10 +165,10 @@ impl eframe::App for Manager {
                             action = Some(Action::Launch(id.clone()));
                         }
                         if self.installed {
-                            if ui
-                                .add_enabled(
+                            if Text::Uninstall
+                                .enabled_button(
+                                    ui,
                                     selected_app.is_some_and(|app| !app.preinstalled),
-                                    egui::Button::new("Uninstall"),
                                 )
                                 .clicked()
                                 && let Some(app) = selected_app
@@ -177,7 +178,7 @@ impl eframe::App for Manager {
                         } else if ui
                             .add_enabled(
                                 selected_task.is_some(),
-                                egui::Button::new("End application…"),
+                                egui::Button::new(Text::EndApplication.get()),
                             )
                             .clicked()
                             && let Some(task) = selected_task
@@ -209,9 +210,17 @@ impl eframe::App for Manager {
                 let header = |ui: &mut egui::Ui| {
                     ui.horizontal(|ui| {
                         for (index, label) in [
-                            "Application",
-                            if self.installed { "Source" } else { "Status" },
-                            if self.installed { "Version" } else { "Windows" },
+                            Text::Application.get(),
+                            if self.installed {
+                                Text::Source.get()
+                            } else {
+                                Text::Status.get()
+                            },
+                            if self.installed {
+                                Text::Version.get()
+                            } else {
+                                Text::Windows.get()
+                            },
                         ]
                         .into_iter()
                         .enumerate()
@@ -240,12 +249,15 @@ impl eframe::App for Manager {
                                     .corner_radius(5)
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
-                                            let response = ui.add_sized(
-                                                [columns[0], 30.0],
-                                                egui::Button::new((name, egui::Atom::grow()))
-                                                    .wrap_mode(egui::TextWrapMode::Truncate)
-                                                    .frame(false)
-                                                    .selected(selected),
+                                            let response = tag(
+                                                id,
+                                                ui.add_sized(
+                                                    [columns[0], 30.0],
+                                                    egui::Button::new((name, egui::Atom::grow()))
+                                                        .wrap_mode(egui::TextWrapMode::Truncate)
+                                                        .frame(false)
+                                                        .selected(selected),
+                                                ),
                                             );
                                             if response.clicked() {
                                                 self.selected = Some(id.to_owned());
@@ -264,9 +276,9 @@ impl eframe::App for Manager {
                                 &app.app_id,
                                 &app.name,
                                 if app.preinstalled {
-                                    "Preinstalled"
+                                    Text::Preinstalled.get()
                                 } else {
-                                    "Installed"
+                                    Text::Installed.get()
                                 },
                                 if app.app_version.is_empty() {
                                     "—"
@@ -281,9 +293,9 @@ impl eframe::App for Manager {
                                 &task.app_id,
                                 &task.name,
                                 if task.minimized {
-                                    "Minimized"
+                                    Text::Minimized.get()
                                 } else {
-                                    "Running"
+                                    Text::Running.get()
                                 },
                                 &task.windows.to_string(),
                             );
@@ -293,12 +305,12 @@ impl eframe::App for Manager {
         drop(state);
         if let Some((id, name)) = self.confirm.take() {
             let dialog = egui::Modal::new(egui::Id::unique("end-task")).show(ui.ctx(), |ui| {
-                ui.heading(format!("End {name}?"));
-                ui.label("Unsaved changes may be lost.");
+                ui.heading(Text::EndNamed.with(&name));
+                ui.label(Text::UnsavedLost.get());
                 ui.horizontal(|ui| {
                     (
-                        ui.button("Cancel").clicked(),
-                        ui.button("End task").clicked(),
+                        Text::Cancel.button(ui).clicked(),
+                        Text::EndTask.button(ui).clicked(),
                     )
                 })
                 .inner

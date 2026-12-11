@@ -1,5 +1,5 @@
 // Run one egui app on a canvas transferred from the desktop document.
-import {compileWasm, initializeWeb} from './launch.mjs';
+import {initializeWeb} from './launch.mjs';
 
 let app;
 let size;
@@ -10,15 +10,27 @@ let deadline = Infinity;
 let stopped = false;
 let nextRequest = 0;
 const requests = new Map();
-function request(type, fields) {
+function request(type, fields, transfer = []) {
   const id = ++nextRequest;
   const result = Promise.withResolvers();
   requests.set(id, result);
-  postMessage({type, id, ...fields});
+  postMessage({type, id, ...fields}, transfer);
   return result.promise;
 }
 self.sandboxCaptureDesktop = () => request('capture');
 self.sandboxDesktopSettings = (action, value) => request('settings', {action, value});
+self.i2appChooseFile = (save, directory, list) => {
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = ({data: path}) => {
+    try {
+      port1.postMessage({value: list(path)});
+    } catch {
+      port1.postMessage({error: true});
+    }
+  };
+  return request('file-dialog', {save, directory, port: port2}, [port2])
+    .finally(() => port1.close());
+};
 
 function repaint(delay = 0) {
   if (stopped || animation !== undefined) return;
@@ -67,13 +79,11 @@ self.onmessage = async ({data}) => {
   try {
     switch (data.type) {
       case 'start': {
-        const {canvas, bindingsUrl, wasmUrl, title, generation, observe} = data;
+        const {canvas, bindingsUrl, wasmModule, title, generation, observe} = data;
         size = data.size;
-        const [{default: init, start_worker}, module] = await Promise.all([
-          import(bindingsUrl), compileWasm(wasmUrl),
-        ]);
+        const {default: init, start_worker} = await import(bindingsUrl);
         if (!start_worker) throw Error('Rebuild this app with the Virtual Desktop Worker entry.');
-        if (!await initializeWeb(init, module, bindingsUrl, true)) return;
+        if (!await initializeWeb(init, wasmModule, bindingsUrl, true)) return;
         app = start_worker(canvas, title, generation, observe);
         app.resize(...size);
         postMessage({type: 'appearance-ready'});
@@ -94,6 +104,7 @@ self.onmessage = async ({data}) => {
       case 'probe': postMessage({type: 'probe-reply', id: data.id}); return;
       case 'repaint': repaint(data.delay); return;
       case 'capture-result':
+      case 'file-dialog-result':
       case 'settings-result': {
         const result = requests.get(data.id);
         requests.delete(data.id);

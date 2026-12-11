@@ -1,6 +1,6 @@
 [package]
 name = "idea2crate-virtual-desktop"
-version = "1.0.0-alpha.1"
+version = "1.0.0-alpha.2"
 edition = "2024"
 rust-version = "1.95"
 description = "An isolated egui desktop host for browser demos and agent-driven UI tests"
@@ -17,7 +17,7 @@ cli = ["dep:cap-fs-ext", "dep:cap-std", "dep:clap", "dep:futures-util", "dep:htt
 
 [dependencies]
 egui = { version = "0.37.0", default-features = false }
-idea2crate-virtual-desktop-macros = { version = "=1.0.0-alpha.1", path = "../idea2crate-virtual-desktop-macros", optional = true }
+idea2crate-virtual-desktop-macros = { version = "=1.0.0-alpha.2", path = "../idea2crate-virtual-desktop-macros", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
@@ -41,7 +41,19 @@ zip = { version = "9.7", optional = true, default-features = false }
 wasm-bindgen = { version = "0.2.129", optional = true }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
-web-sys = { version = "0.3", optional = true, features = ["Window", "Document", "HtmlCanvasElement", "KeyboardEvent", "ClipboardEvent", "OffscreenCanvas", "WebGl2RenderingContext"] }
+web-sys = { version = "0.3", optional = true, features = [
+    "ClipboardEvent",
+    "ContextAttributes2d",
+    "Document",
+    "HtmlCanvasElement",
+    "ImageData",
+    "KeyboardEvent",
+    "OffscreenCanvas",
+    "OffscreenCanvasRenderingContext2d",
+    "TextMetrics",
+    "WebGl2RenderingContext",
+    "Window",
+] }
 eframe = { version = "0.37.0", optional = true, default-features = false, features = ["glow", "default_fonts"] }
 
 [[bin]]

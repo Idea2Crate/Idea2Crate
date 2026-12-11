@@ -23,17 +23,17 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Run the virtual desktop with applications or serve a standalone site
+    /// Run the virtual desktop with applications
     ///
     /// Direct .wasm input requires a matching wasm-bindgen version.
     Run(RunOptions),
 
-    /// Package a WASM app, existing web bindings or a static site
+    /// Package a WASM app or existing wasm-bindgen web bindings
     ///
     /// Direct .wasm input requires a matching wasm-bindgen version.
     Pack(PackOptions),
 
-    /// Export the desktop for static hosting
+    /// Export an application for static hosting
     ///
     /// Includes a .nojekyll file for GitHub Pages. Direct .wasm input requires a matching wasm-bindgen version.
     ExportSite(ExportSiteOptions),
@@ -59,8 +59,8 @@ pub struct ExportSiteOptions {
     #[command(flatten)]
     pub copy: CopyOptions,
 
-    /// Compiled .wasm, generated .js entry, .i2app package or built site directory
-    #[arg(value_name = "INPUT")]
+    /// Compiled .wasm, generated .js entry or .i2app package
+    #[arg(value_name = "INPUT", value_parser = PathBufValueParser::new().try_map(parse_app_path))]
     pub source: PathBuf,
 
     /// New or empty directory for the complete desktop site
@@ -177,7 +177,7 @@ pub struct PackOptions {
     #[command(flatten)]
     pub copy: CopyOptions,
 
-    /// A compiled .wasm, a generated .js entry or a built site directory
+    /// A compiled .wasm or generated .js entry
     #[arg(value_name = "INPUT")]
     pub source: PathBuf,
 
@@ -185,16 +185,12 @@ pub struct PackOptions {
     #[arg(short, long, value_name = "OUTPUT")]
     pub output: Option<PathBuf>,
 
-    /// Treat INPUT as a built site directory with index.html. Requires --output
-    #[arg(long)]
-    pub site: bool,
-
     /// Record the application version in the bundle
     #[arg(long, value_name = "VERSION", value_parser = NonEmptyStringValueParser::new())]
     pub app_version: Option<String>,
 
     /// Stable application ID for drag-and-drop installation
-    #[arg(long, requires_all = ["name", "app_version"], conflicts_with = "site")]
+    #[arg(long, requires_all = ["name", "app_version"])]
     pub app_id: Option<String>,
 
     /// Desktop display name

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {execFileSync, spawn} from 'node:child_process';
+import {execFileSync} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -7,33 +7,23 @@ import {tmpdir} from 'node:os';
 import {extname, join, resolve, sep} from 'node:path';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {testServers} from './servers.mjs';
 
 const [cli, wasm] = process.argv.slice(2).map(path => resolve(path));
 assert.ok(cli && wasm, 'Provide i2app and Notes WASM built with i2app cargo-config');
 const directory = await mkdtemp(join(tmpdir(), 'i2app-stdlib-'));
-const servers = [];
+const servers = testServers();
 let browser;
 let staticServer;
+let holdDraftRead;
 
 async function run(input, ...args) {
-  const server = spawn(cli, ['run', input, '-p', '0', ...args], {stdio: ['ignore', 'pipe', 'inherit']});
-  servers.push([server, once(server, 'close')]);
-  const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('i2app startup timed out')), 20_000);
-    let output = '';
-    server.stdout.on('data', bytes => {
-      output += bytes;
-      const match = output.match(/\((http:\/\/127\.0\.0\.1:\d+\/)\)/);
-      if (match) { clearTimeout(timer); resolve(match[1]); }
-    });
-    server.once('error', error => { clearTimeout(timer); reject(error); });
-    server.once('close', code => { clearTimeout(timer); reject(Error(`i2app exited with ${code}`)); });
-  });
+  const url = await servers.start(cli, [input, '-p', '0', ...args]);
   const {development: [app]} = await (await fetch(new URL('catalog.json', url))).json();
   return {desktopUrl: url, appUrl: new URL(app.url, url)};
 }
 
-async function checkDraft(page, url, original) {
+async function checkDraft(page, url, original, releaseRead) {
   const reads = [];
   function record(request) {
     if (new URL(request.url()).pathname.endsWith('/files/notes/draft.txt')) {
@@ -45,42 +35,77 @@ async function checkDraft(page, url, original) {
     await page.goto(url);
     const app = new VirtualDesktopPage(page);
     await app.ready();
-    const title = app.control('MultilineTextInput', 'Note text');
-    const open = app.control('Button', 'Reopen saved');
-    await waitForControl(app, 'Button', 'Reopen saved');
+    const title = app.byKey('NoteText');
+    const open = app.byKey('Reopen');
     assert.deepEqual(reads, [], 'startup and metadata checks only read the manifest');
-    await open.click();
-    await waitForControl(app, 'MultilineTextInput', 'Note text', original);
+    await chooseDraft(app, 'draft.txt', true);
+    if (releaseRead) {
+      await app.waitForSnapshot(state => state.controls.some(control =>
+        control.role === 'MultilineTextInput' && control.disabled));
+      await page.mouse.move(0, 0);
+      await app.settle();
+      const {frame} = await app.snapshot();
+      for (let sample = 0; sample < 5; sample++) await app.settle();
+      assert.ok((await app.snapshot()).frame - frame <= 2,
+        'an idle note does not keep repainting while the file read is pending');
+      releaseRead();
+    }
+    await waitForControl(app, 'NoteText', original);
     assert.equal((await title.read()).value, original);
     assert.deepEqual(reads, [`bytes=0-${Buffer.byteLength(original) - 1}`]);
     await title.fill('Written by std::fs');
-    await app.control('Button', 'Save').click();
-    await waitForControl(app, 'Label', 'Saved');
+    await app.byKey('Save').click();
+    await waitForControl(app, 'Saved');
     await title.fill('Discard this');
     await open.click();
-    await waitForControl(app, 'MultilineTextInput', 'Note text', 'Written by std::fs');
+    await waitForControl(app, 'NoteText', 'Written by std::fs');
     assert.equal((await title.read()).value, 'Written by std::fs');
     assert.equal(reads.length, 1, 'overwrite and reopen use the browser copy');
     return app;
   } finally {
+    releaseRead?.();
     page.off('request', record);
   }
 }
 
-async function waitForControl(app, role, label, value) {
-  await app.waitForSnapshot((state, [role, label, value]) => state.controls
-    .some(control => control.role === role && control.label === label && !control.disabled
-      && (value === null || control.value === value)), [role, label, value ?? null]);
+async function waitForControl(app, key, value) {
+  await app.waitForSnapshot((state, [key, value]) => state.controls
+    .some(control => control.key === key && !control.disabled
+      && (value === null || control.value === value)), [key, value ?? null]);
   await app.settle();
 }
 
+async function chooseDraft(app, file, fromRoot = false) {
+  await app.byKey('OpenMore').click();
+  const folder = '/workspace/notes';
+  const dialog = app.page.locator('#file-dialog');
+  if (await dialog.count()) {
+    const entries = dialog.locator('#file-entries');
+    const submit = dialog.locator('#file-submit');
+    if (fromRoot) {
+      await entries.selectOption(folder);
+      await submit.click();
+    }
+    await entries.selectOption(`${folder}/${file}`);
+    await submit.click();
+  } else {
+    if (fromRoot) {
+      await waitForControl(app, `entry:${folder}`);
+      await app.byKey(`entry:${folder}`).click();
+      await waitForControl(app, 'OpenFile');
+      await app.byKey('OpenFile').click();
+    }
+    await waitForControl(app, `entry:${folder}/${file}`);
+    await app.byKey(`entry:${folder}/${file}`).click();
+    await waitForControl(app, 'OpenFile');
+    await app.byKey('OpenFile').click();
+  }
+}
+
 async function checkFileDialog(app) {
-  const note = app.control('MultilineTextInput', 'Note text');
-  await app.control('Button', 'Open…').click();
-  await waitForControl(app, 'Button', 'draft.txt');
-  await app.control('Button', 'draft.txt').click();
-  await app.control('Button', 'Open file').click();
-  await waitForControl(app, 'MultilineTextInput', 'Note text', 'Written by std::fs');
+  const note = app.byKey('NoteText');
+  await chooseDraft(app, 'draft.txt');
+  await waitForControl(app, 'NoteText', 'Written by std::fs');
   assert.equal((await note.read()).value, 'Written by std::fs');
 
   await note.fill('New note');
@@ -88,17 +113,14 @@ async function checkFileDialog(app) {
   await app.page.keyboard.press('Enter');
   await app.page.keyboard.insertText('第二行');
   await app.settle();
-  await app.control('Button', 'Save as…').click();
-  await waitForControl(app, 'TextInput', 'File name');
-  await app.control('TextInput', 'File name').fill('new.txt');
-  await app.control('Button', 'Save file').click();
-  await waitForControl(app, 'Label', 'Saved');
+  await app.byKey('SaveAs').click();
+  const picker = app.page.locator('#file-dialog');
+  await picker.locator('#file-name').fill('new.txt');
+  await picker.locator('#file-submit').click();
+  await waitForControl(app, 'Saved');
   await note.fill('Discard this');
-  await app.control('Button', 'Open…').click();
-  await waitForControl(app, 'Button', 'new.txt');
-  await app.control('Button', 'new.txt').click();
-  await app.control('Button', 'Open file').click();
-  await waitForControl(app, 'MultilineTextInput', 'Note text', 'New note\n第二行');
+  await chooseDraft(app, 'new.txt');
+  await waitForControl(app, 'NoteText', 'New note\n第二行');
   assert.equal((await note.read()).value, 'New note\n第二行');
 }
 
@@ -117,6 +139,9 @@ async function serveSites(sites) {
         return;
       }
       const file = await readFile(path);
+      if (prefix === 'demo' && parts.join('/') === 'files/notes/draft.txt') {
+        await holdDraftRead;
+      }
       response.writeHead(200, {'Content-Type': types[extname(path)] ?? 'application/octet-stream'}).end(file);
     } catch {
       response.writeHead(404).end();
@@ -159,7 +184,13 @@ try {
     const response = await fetch(url);
     assert.equal(response.headers.has('cross-origin-opener-policy'), false);
     assert.equal(response.headers.has('cross-origin-embedder-policy'), false);
-    await checkDraft(page, url.href, 'Packaged draft');
+    if (prefix === 'demo/') {
+      const {promise, resolve: releaseRead} = Promise.withResolvers();
+      holdDraftRead = promise;
+      await checkDraft(page, url.href, 'Packaged draft', releaseRead);
+    } else {
+      await checkDraft(page, url.href, 'Packaged draft');
+    }
     assert.ok(await page.evaluate(() => crossOriginIsolated));
     assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope), url.href);
   }
@@ -169,7 +200,6 @@ try {
 } finally {
   await browser?.close();
   if (staticServer) await new Promise(resolve => staticServer.close(resolve));
-  for (const [server] of servers) server.kill();
-  await Promise.all(servers.map(([, closed]) => closed));
+  await servers.close();
   await rm(directory, {recursive: true, force: true});
 }

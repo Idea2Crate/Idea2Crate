@@ -1,8 +1,12 @@
+import {t, translatePage} from './i18n.mjs';
 import {WorkspaceFiles} from './workspace-files.mjs';
 import {LocalPackages, pageToken} from './install.mjs';
 import {startApp} from './app-host.mjs';
 import {pickWallpaper} from './wallpaper.mjs';
 import {DesktopClipboard} from './clipboard.mjs';
+import {chooseFile, closeFileDialog} from './file-dialog.mjs';
+
+translatePage();
 
 const byId = id => document.getElementById(id);
 const desktop = byId('desktop');
@@ -36,6 +40,7 @@ let nextLayer = 1;
 let pending = false;
 let wallpaper = defaultWallpaper;
 let wallpaperImage = null;
+let desktopPaint;
 let appearance = 'system';
 const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 let menuWindows;
@@ -50,9 +55,9 @@ function notice(message) {
 function updateClipboardButton() {
   clipboardButton.disabled = !clipboard.available;
   clipboardButton.setAttribute('aria-pressed', String(clipboard.connected));
-  clipboardButton.title = !clipboard.available ? 'System clipboard unavailable' :
-    clipboard.connected ? 'System clipboard enabled · click to disconnect' :
-      'Desktop clipboard only · click to connect system clipboard';
+  clipboardButton.title = !clipboard.available ? t('clipboardUnavailable') :
+    clipboard.connected ? t('clipboardConnected') :
+      t('clipboardLocal');
 }
 
 function setSystemClipboard(enabled) {
@@ -69,7 +74,7 @@ function tile(app, source) {
   block.className = 'tile';
   const initial = [...app.name][0].toUpperCase();
   block.textContent = initial;
-  source ??= app.icon_url;
+  source ??= app.icon_url && sessionPath + app.icon_url;
   if (!source && app.icon_png) {
     if (!iconUrls.has(app.app_id)) {
       const bytes = Uint8Array.from(app.icon_png);
@@ -101,10 +106,15 @@ function shortcut(app, inDock) {
   button.className = inDock ? 'dock-icon' : 'shortcut';
   button.type = 'button';
   button.title = app.name;
-  button.setAttribute('aria-label', inDock ? `${app.name} in Dock` : app.name);
+  button.setAttribute('aria-label', inDock ? t('inDock', app.name) : app.name);
   button.dataset.appId = app.app_id;
   button.append(tile(app, running.get(app.app_id)?.icon));
-  if (!inDock) button.append(document.createTextNode(app.name));
+  if (!inDock) {
+    const label = document.createElement('span');
+    label.className = 'shortcut-label';
+    label.textContent = app.name;
+    button.append(label);
+  }
   if (running.has(app.app_id)) button.dataset.running = '';
   if (app.app_id === active) button.dataset.active = '';
   button.addEventListener('click', () => open(app).catch(error => notice(error.message)));
@@ -114,6 +124,7 @@ function shortcut(app, inDock) {
 function renderShortcuts() {
   dock.replaceChildren(...[...apps.values()].map(app => shortcut(app, true)));
   icons.replaceChildren(...[...apps.values()].map(app => shortcut(app, false)));
+  scheduleDesktopPaint();
 }
 
 function setGuestIcon(guest, {width, height, rgba}) {
@@ -135,6 +146,7 @@ function setGuestIcon(guest, {width, height, rgba}) {
       button.firstElementChild.replaceWith(tile(guest.app, guest.icon));
     }
   }
+  scheduleDesktopPaint();
 }
 
 function renderMenu() {
@@ -156,6 +168,7 @@ function renderMenu() {
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = layer.title;
+    button.dataset.windowId = layer.window;
     button.addEventListener('click', () => {
       activate(guest);
       send(guest, {type: 'focus', window: layer.window});
@@ -210,19 +223,20 @@ function start(app, generation = 0) {
     const address = new URL(app.local ? app.url : sessionPath + app.url, location.href);
     const surface = document.createElement('canvas');
     surface.title = app.name;
+    surface.dataset.appId = app.app_id;
     surface.className = 'app-surface';
     if (autostart) surface.id = 'canvas';
     const guest = {app, id, surface, layers: [], filesToOpen: []};
     clip(guest);
     guest.timeout = setTimeout(() => {
-      startupFailed(guest, `${app.name} did not produce its first frame. Rebuild the Web entry with Virtual Desktop.`);
+      startupFailed(guest, t('appNoFrame', app.name));
     }, 15000);
     running.set(app.app_id, guest);
     desktop.append(surface);
-    guest.controller = startApp(surface, address, data => receiveGuest(guest, data), {
+    guest.controller = startApp(surface, address, app, data => receiveGuest(guest, data), {
       observe, generation, clipboard,
       reset: () => {
-        if (running.get(app.app_id) !== guest) throw Error('Application is closed');
+        if (running.get(app.app_id) !== guest) throw Error(t('appClosed'));
         close(app.app_id);
         start(app, generation + 1);
         return generation + 1;
@@ -243,12 +257,12 @@ function start(app, generation = 0) {
 async function openFile(path) {
   if (typeof path !== 'string' || path.length > 4096 || !path.startsWith('/workspace/') ||
       path.slice(1).split('/').some(part => !part || part === '.' || part === '..' || part.includes('\0'))) {
-    throw Error('Choose a file in the desktop workspace.');
+    throw Error(t('chooseWorkspaceFile'));
   }
   const notes = apps.get('org.idea2crate.notes');
-  if (!notes) throw Error('Notes is unavailable on this desktop.');
+  if (!notes) throw Error(t('notesUnavailable'));
   const guest = await open(notes);
-  if (!guest) throw Error('Notes was closed before opening the file.');
+  if (!guest) throw Error(t('notesClosed'));
   if (guest.ready) send(guest, {type: 'open-file', path});
   else if (!guest.filesToOpen.includes(path)) guest.filesToOpen.push(path);
 }
@@ -257,7 +271,8 @@ function close(id) {
   const guest = running.get(id);
   if (!guest) return;
   if (captureRequester === guest) captureDialog.close();
-  capture?.frames.get(guest.id)?.reject(Error('A window closed during desktop capture.'));
+  closeFileDialog(id);
+  capture?.frames.get(guest.id)?.reject(Error(t('captureWindowClosed')));
   workspaceFiles.closeGuest(guest.id);
   running.delete(id);
   clearTimeout(guest.timeout);
@@ -283,13 +298,23 @@ function validWallpaper(value) {
   );
 }
 
-function paintWallpaper() {
-  const width = Math.min(desktop.clientWidth, 8192);
-  const height = Math.min(desktop.clientHeight, 8192);
+function scheduleDesktopPaint() {
+  desktopPaint ??= requestAnimationFrame(() => {
+    desktopPaint = undefined;
+    paintDesktop();
+  });
+}
+
+function paintDesktop() {
+  const width = desktop.clientWidth;
+  const height = desktop.clientHeight;
   if (!width || !height) return;
-  if (backdrop.width !== width) backdrop.width = width;
-  if (backdrop.height !== height) backdrop.height = height;
+  const pixelWidth = Math.min(8192, Math.round(width * devicePixelRatio));
+  const pixelHeight = Math.min(8192, Math.round(height * devicePixelRatio));
+  if (backdrop.width !== pixelWidth) backdrop.width = pixelWidth;
+  if (backdrop.height !== pixelHeight) backdrop.height = pixelHeight;
   const draw = backdrop.getContext('2d', {alpha: false});
+  draw.setTransform(pixelWidth / width, 0, 0, pixelHeight / height, 0, 0);
   const [base, accent] = presets.get(wallpaper) ?? presets.get(defaultWallpaper);
   const x = width * 0.78;
   const y = height * 0.16;
@@ -317,6 +342,58 @@ function paintWallpaper() {
     const h = wallpaperImage.height * fit;
     draw.drawImage(wallpaperImage, (width - w) / 2, (height - h) / 2, w, h);
   }
+  paintShortcuts(draw);
+}
+
+// DOM buttons handle layout, focus and input. Their artwork is part of the
+// same rendered desktop surface that is visible on screen and in captures.
+function paintShortcuts(draw) {
+  const origin = desktop.getBoundingClientRect();
+  const range = new Range();
+  draw.textBaseline = 'middle';
+  for (const button of icons.children) {
+    const tile = button.firstElementChild;
+    const {left, top, width, height} = tile.getBoundingClientRect();
+    const x = left - origin.left;
+    const y = top - origin.top;
+    const image = tile.firstElementChild;
+    if (image?.naturalWidth) {
+      const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+      const w = image.naturalWidth * scale;
+      const h = image.naturalHeight * scale;
+      draw.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h);
+    } else if (!image) {
+      const style = getComputedStyle(tile);
+      draw.fillStyle = style.backgroundColor;
+      draw.beginPath();
+      draw.roundRect(x, y, width, height, parseFloat(style.borderRadius));
+      draw.fill();
+      draw.fillStyle = style.color;
+      draw.font = style.font;
+      draw.textAlign = 'center';
+      draw.fillText(tile.textContent, x + width / 2, y + height / 2);
+    }
+
+    const label = button.lastElementChild.firstChild;
+    const style = getComputedStyle(button);
+    const lines = new Map();
+    let offset = 0;
+    for (const character of label.textContent) {
+      range.setStart(label, offset);
+      offset += character.length;
+      range.setEnd(label, offset);
+      const box = range.getBoundingClientRect();
+      const line = lines.get(box.top);
+      if (line) line.text += character;
+      else lines.set(box.top, {box, text: character});
+    }
+    draw.fillStyle = style.color;
+    draw.font = style.font;
+    draw.textAlign = 'left';
+    for (const {box, text} of lines.values()) {
+      draw.fillText(text, box.left - origin.left, box.top - origin.top + box.height / 2);
+    }
+  }
 }
 
 function displayWallpaper(value) {
@@ -324,13 +401,13 @@ function displayWallpaper(value) {
   wallpaperImage = null;
   const custom = value.startsWith('data:');
   desktop.dataset.wallpaper = custom ? 'image' : value;
-  paintWallpaper();
+  scheduleDesktopPaint();
   if (custom) {
     const image = new Image();
     image.onload = () => {
       if (wallpaper !== value) return;
       wallpaperImage = image;
-      paintWallpaper();
+      scheduleDesktopPaint();
     };
     image.src = value;
   }
@@ -341,14 +418,14 @@ function canUninstall(app) {
 }
 
 async function uninstall(app) {
-  if (!canUninstall(app) || !confirm(`Uninstall ${app.name} from this desktop?`)) return false;
+  if (!canUninstall(app) || !confirm(t('uninstallConfirm', app.name))) return false;
   close(app.app_id);
   forgetIcon(app.app_id);
   localPackages.forget(app);
   apps.delete(app.app_id);
   renderShortcuts();
   applicationsChanged();
-  notice(`${app.name} uninstalled.`);
+  notice(t('uninstalled', app.name));
   return true;
 }
 
@@ -365,27 +442,27 @@ function refreshAppearance() {
 systemAppearance.addEventListener('change', refreshAppearance);
 
 async function desktopSetting(guest, action, value) {
-  if (!guest.app.desktop_settings) throw Error('This application has no desktop settings permission.');
+  if (!guest.app.desktop_settings) throw Error(t('noSettingsPermission'));
   switch (action) {
     case 'system-clipboard':
       if (value !== undefined) setSystemClipboard(value === 'true');
       return clipboard.available ? String(clipboard.connected) : '';
     case 'wallpaper':
       if (value !== undefined) {
-        if (!validWallpaper(value)) throw Error('Choose a preset or a PNG, JPEG or WebP image up to 2 MiB.');
+        if (!validWallpaper(value)) throw Error(t('wallpaperPresetOrImage'));
         displayWallpaper(value);
       }
       return wallpaper;
     case 'pick-wallpaper': {
       const image = await pickWallpaper();
       if (!image) return '';
-      if (!validWallpaper(image)) throw Error('Choose a PNG, JPEG or WebP image up to 2 MiB.');
+      if (!validWallpaper(image)) throw Error(t('wallpaperType'));
       if (running.get(guest.app.app_id) === guest) displayWallpaper(image);
       return image;
     }
     case 'appearance':
       if (value !== undefined) {
-        if (!['system', 'light', 'dark'].includes(value)) throw Error('Unknown appearance.');
+        if (!['system', 'light', 'dark'].includes(value)) throw Error(t('unknownAppearance'));
         appearance = value;
         refreshAppearance();
       }
@@ -406,13 +483,13 @@ async function desktopSetting(guest, action, value) {
       })));
     case 'screen-capture-permissions': {
       if (!guest.app.preinstalled || guest.app.app_id !== 'org.idea2crate.settings') {
-        throw Error('Open System Settings to manage screen capture permissions.');
+        throw Error(t('captureSetInSettings'));
       }
       if (value !== undefined) {
         const {app_id, permission} = JSON.parse(value);
         const app = apps.get(app_id);
         if (!app || !['ask', 'allow', 'deny'].includes(permission)) {
-          throw Error('Invalid screen capture permission.');
+          throw Error(t('captureInvalid'));
         }
         capturePermissions.set(app, permission);
         applicationsChanged();
@@ -423,7 +500,7 @@ async function desktopSetting(guest, action, value) {
     }
     case 'open': {
       const app = apps.get(value);
-      if (!app) throw Error('This application is unavailable.');
+      if (!app) throw Error(t('appUnavailable'));
       await open(app);
       return 'true';
     }
@@ -439,7 +516,7 @@ async function desktopSetting(guest, action, value) {
     case 'uninstall':
       return String(await uninstall(apps.get(value)));
     default:
-      throw Error('Unknown desktop settings operation.');
+      throw Error(t('unknownSettings'));
   }
 }
 
@@ -461,24 +538,25 @@ const validRect = rect => Array.isArray(rect) && rect.length === 4 && rect.every
 async function requestCapturePermission(requester) {
   const previous = capturePermissions.get(requester.app);
   if (previous === 'allow') return;
-  if (previous === 'deny') throw Error('Screen capture is blocked in System Settings.');
-  if (document.querySelector('dialog[open]')) throw Error('Finish the open desktop dialog before capturing.');
+  if (previous === 'deny') throw Error(t('captureBlocked'));
+  if (document.querySelector('dialog[open]')) throw Error(t('captureDialogOpen'));
   captureRequester = requester;
   captureDialog.returnValue = '';
-  byId('capture-permission-message').textContent = `“${requester.app.name}” wants to capture this virtual desktop.`;
+  captureDialog.dataset.appId = requester.app.app_id;
+  byId('capture-permission-message').textContent = t('captureRequest', requester.app.name);
   captureDialog.showModal();
   const timer = setTimeout(() => captureDialog.close(), 60_000);
   try {
     await new Promise(resolve => captureDialog.addEventListener('close', resolve, {once: true}));
     const permission = captureDialog.returnValue;
     if (running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
-      throw Error('The requesting application no longer has focus.');
+      throw Error(t('captureFocusLost'));
     }
     if (permission === 'allow' || permission === 'deny') {
       capturePermissions.set(requester.app, permission);
       applicationsChanged();
     }
-    if (permission !== 'allow') throw Error('Screen capture was declined.');
+    if (permission !== 'allow') throw Error(t('captureDeclined'));
   } finally {
     clearTimeout(timer);
     captureRequester = null;
@@ -486,11 +564,11 @@ async function requestCapturePermission(requester) {
 }
 
 async function captureWorkspace(requester) {
-  if (requester.app.app_id !== active) throw Error('Focus the application before capturing the desktop.');
-  if (capture || captureRequester) throw Error('A desktop capture is already in progress.');
+  if (requester.app.app_id !== active) throw Error(t('captureFocus'));
+  if (capture || captureRequester) throw Error(t('captureInProgress'));
   await requestCapturePermission(requester);
   if (capture || running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
-    throw Error('The requesting application can no longer capture the desktop.');
+    throw Error(t('captureUnavailable'));
   }
   const id = String(++captureSequence);
   const frames = new Map();
@@ -505,7 +583,7 @@ async function captureWorkspace(requester) {
   const height = Math.round(cssHeight * devicePixelRatio);
   if (!width || !height || width > 8192 || height > 8192) {
     capture = null;
-    throw Error('The desktop is too large to capture.');
+    throw Error(t('captureSize'));
   }
   let timer;
   try {
@@ -517,11 +595,11 @@ async function captureWorkspace(requester) {
       send(guest, {type: 'render-capture', id});
     }));
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error('A window did not return a capture.')), 3200);
+      timer = setTimeout(() => reject(Error(t('captureNoFrame'))), 3200);
     });
     const images = await Promise.race([Promise.all(snapshots), timeout]);
     if (running.get(requester.app.app_id) !== requester || capturePermissions.get(requester.app) !== 'allow') {
-      throw Error('Screen capture permission changed.');
+      throw Error(t('captureChanged'));
     }
     for (const [index, image] of images.entries()) {
       const layer = new OffscreenCanvas(image.width, image.height);
@@ -569,11 +647,15 @@ async function receiveGuest(guest, data) {
     setGuestIcon(guest, data);
   } else if (type === 'startup-error') {
     startupFailed(guest, `${guest.app.name}: ${String(data.message).slice(0, 350)}`);
-  } else if (type === 'settings' || type === 'capture') {
+  } else if (type === 'settings' || type === 'capture' || type === 'file-dialog') {
     const outcome = {type: `${type}-result`, id: data.id};
     try {
-      outcome.value = type === 'settings' ? await desktopSetting(guest, data.action, data.value) :
-        await captureWorkspace(guest);
+      if (type === 'settings') outcome.value = await desktopSetting(guest, data.action, data.value);
+      else if (type === 'capture') outcome.value = await captureWorkspace(guest);
+      else {
+        if (guest.app.app_id !== active) throw Error(t('fileDialogUnavailable'));
+        outcome.value = await chooseFile(guest.app.app_id, data);
+      }
     } catch (error) {
       outcome.error = error.message;
     }
@@ -588,23 +670,18 @@ async function install(blob) {
   pending = true;
   let preview;
   try {
-    notice('Checking package…');
+    notice(t('checkingPackage'));
     const app = await localPackages.inspect(blob);
     const previous = apps.get(app.app_id);
-    if (previous?.preinstalled) throw Error('A bundled application can only be replaced by the server operator.');
-    if (previous?.hash === app.hash) {
-      notice(`${app.name} is already installed.`);
-      return;
-    }
+    if (previous?.preinstalled) throw Error(t('bundledReplacement'));
     preview = app.app_id + '/preview';
     byId('install-icon').replaceChildren(tile({...app, app_id: preview}));
     byId('install-name').textContent = `${app.name} ${app.app_version}`;
     byId('install-requirements').textContent =
-      `${app.app_id} · Compatible with Desktop API ${app.host_api}` +
-      (app.desktop_settings ? ' · Can manage desktop settings and applications' : '') +
-      (previous?.app_version === app.app_version ? ' · Same version, different package' :
-        previous ? ` · Replaces ${previous.app_version}` : '');
-    byId('install-confirm').textContent = previous ? 'Replace' : 'Install';
+      `${app.app_id} · ${t('desktopCompatible', app.host_api)}` +
+      (app.desktop_settings ? ` · ${t('manageDesktop')}` : '') +
+      (previous ? ` · ${t('replaces', previous.app_version)}` : '');
+    byId('install-confirm').textContent = previous ? t('replace') : t('install');
     installer.returnValue = '';
     const confirmed = new Promise(resolve =>
       installer.addEventListener('close', () => resolve(installer.returnValue === 'confirm'), {once: true}));
@@ -618,7 +695,7 @@ async function install(blob) {
     apps.set(app.app_id, app);
     renderShortcuts();
     applicationsChanged();
-    notice(`${app.name} installed.`);
+    notice(t('installed', app.name));
   } catch (error) {
     notice(error.message);
   } finally {
@@ -678,7 +755,10 @@ function tick() {
 }
 tick();
 displayWallpaper(wallpaper);
-new ResizeObserver(paintWallpaper).observe(desktop);
+new ResizeObserver(scheduleDesktopPaint).observe(desktop);
+window.addEventListener('resize', scheduleDesktopPaint);
+icons.addEventListener('load', scheduleDesktopPaint, true);
+icons.addEventListener('error', scheduleDesktopPaint, true);
 
 try {
   const {packages, development} = await (await fetch('./catalog.json')).json();

@@ -1,6 +1,7 @@
 #![cfg(target_arch = "wasm32")]
 
 use eframe::egui;
+use idea2crate_ui::{Text, tag};
 use idea2crate_virtual_desktop::web::{
     DesktopInfo, DesktopSettings, ScreenCaptureApplication, ScreenCapturePermission,
 };
@@ -8,10 +9,10 @@ use std::{cell::RefCell, future::Future, rc::Rc};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
-const WALLPAPERS: [(&str, &str, [[u8; 3]; 2]); 3] = [
-    ("tide", "Tide", [[35, 52, 90], [83, 125, 151]]),
-    ("dusk", "Dusk", [[56, 40, 76], [162, 107, 128]]),
-    ("moss", "Moss", [[34, 59, 55], [119, 134, 99]]),
+const WALLPAPERS: [(&str, Text, [[u8; 3]; 2]); 3] = [
+    ("tide", Text::Tide, [[35, 52, 90], [83, 125, 151]]),
+    ("dusk", Text::Dusk, [[56, 40, 76], [162, 107, 128]]),
+    ("moss", Text::Moss, [[34, 59, 55], [119, 134, 99]]),
 ];
 
 #[idea2crate_virtual_desktop::wasm_bindgen]
@@ -165,15 +166,17 @@ impl eframe::App for Settings {
         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
         let navigation = |ui: &mut egui::Ui, page: &mut Page| {
             for (target, title) in [
-                (Page::Appearance, "Appearance"),
-                (Page::Security, "Security"),
-                (Page::About, "About"),
+                (Page::Appearance, Text::Appearance),
+                (Page::Security, Text::Security),
+                (Page::About, Text::About),
             ] {
-                if ui
-                    .add(
-                        egui::Button::new(title)
-                            .selected(*page == target)
-                            .min_size(egui::vec2(80.0, 27.0)),
+                if title
+                    .tag(
+                        ui.add(
+                            egui::Button::new(title.get())
+                                .selected(*page == target)
+                                .min_size(egui::vec2(80.0, 27.0)),
+                        ),
                     )
                     .clicked()
                 {
@@ -227,14 +230,19 @@ impl eframe::App for Settings {
                         let mut clipboard_change = None;
                         ui.add_enabled_ui(!state.busy, |ui| match self.page {
                             Page::Appearance => {
-                                ui.heading(egui::RichText::new("Appearance").size(20.0));
+                                ui.heading(egui::RichText::new(Text::Appearance.get()).size(20.0));
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label("Theme");
-                                    for (id, label) in
-                                        [("system", "System"), ("light", "Light"), ("dark", "Dark")]
-                                    {
-                                        if ui
-                                            .selectable_label(state.appearance == id, label)
+                                    ui.label(Text::Theme.get());
+                                    for (id, label) in [
+                                        ("system", Text::System),
+                                        ("light", Text::Light),
+                                        ("dark", Text::Dark),
+                                    ] {
+                                        if label
+                                            .tag(ui.selectable_label(
+                                                state.appearance == id,
+                                                label.get(),
+                                            ))
                                             .clicked()
                                         {
                                             appearance = Some(id);
@@ -243,8 +251,8 @@ impl eframe::App for Settings {
                                 });
                                 ui.separator();
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.strong("Wallpaper");
-                                    ui.weak("Current session");
+                                    ui.strong(Text::Wallpaper.get());
+                                    ui.weak(Text::CurrentSession.get());
                                 });
                                 ui.add_space(4.0);
                                 let width = ui.available_width();
@@ -261,34 +269,39 @@ impl eframe::App for Settings {
                                     .floor();
                                 ui.horizontal_wrapped(|ui| {
                                     for (id, name, colors) in WALLPAPERS {
-                                        if wallpaper_button(
-                                            ui,
-                                            name,
-                                            colors,
-                                            tile,
-                                            state.wallpaper == id,
-                                        )
-                                        .clicked()
+                                        if name
+                                            .tag(wallpaper_button(
+                                                ui,
+                                                name.get(),
+                                                colors,
+                                                tile,
+                                                state.wallpaper == id,
+                                            ))
+                                            .clicked()
                                         {
                                             choose = Some(id);
                                         }
                                     }
                                 });
                                 ui.add_space(6.0);
-                                choose_file = ui
-                                    .add(
-                                        egui::Button::new("Choose image…")
-                                            .min_size([0.0, 32.0].into()),
+                                choose_file = Text::ChooseImage
+                                    .tag(
+                                        ui.add(
+                                            egui::Button::new(Text::ChooseImage.get())
+                                                .min_size([0.0, 32.0].into()),
+                                        ),
                                     )
                                     .clicked();
                                 if state.wallpaper.starts_with("data:") {
-                                    ui.weak("Custom image is active.");
+                                    ui.weak(Text::CustomImage.get());
                                 }
                             }
                             Page::About => {
                                 if let Some(info) = &state.info {
                                     ui.heading(
-                                        egui::RichText::new("Virtual Desktop").size(23.0).strong(),
+                                        egui::RichText::new(Text::DesktopName.get())
+                                            .size(23.0)
+                                            .strong(),
                                     );
                                     egui::Frame::new()
                                         .fill(ui.visuals().faint_bg_color)
@@ -297,10 +310,10 @@ impl eframe::App for Settings {
                                         .show(ui, |ui| {
                                             ui.set_min_width(ui.available_width());
                                             egui::Grid::new("desktop-versions").show(ui, |ui| {
-                                                ui.weak("Version");
+                                                ui.weak(Text::Version.get());
                                                 ui.label(&info.version);
                                                 ui.end_row();
-                                                ui.weak("Desktop API");
+                                                ui.weak(Text::DesktopApi.get());
                                                 ui.label(&info.host_api);
                                                 ui.end_row();
                                             });
@@ -309,41 +322,47 @@ impl eframe::App for Settings {
                             }
                             Page::Security => {
                                 let mut connected = state.system_clipboard.unwrap_or(false);
-                                if ui
-                                    .add_enabled(
+                                if Text::SystemClipboard
+                                    .tag(ui.add_enabled(
                                         state.system_clipboard.is_some(),
-                                        egui::Checkbox::new(&mut connected, "System clipboard"),
-                                    )
+                                        egui::Checkbox::new(
+                                            &mut connected,
+                                            Text::SystemClipboard.get(),
+                                        ),
+                                    ))
                                     .changed()
                                 {
                                     clipboard_change = Some(connected);
                                 }
-                                ui.weak(
-                                    "When disconnected, apps share only this desktop's clipboard.",
-                                );
+                                ui.weak(Text::ClipboardHelp.get());
                                 ui.separator();
-                                ui.heading(egui::RichText::new("Screen capture").size(20.0));
-                                ui.weak("Allow individual apps to capture this virtual desktop.");
+                                ui.heading(
+                                    egui::RichText::new(Text::ScreenCapture.get()).size(20.0),
+                                );
+                                ui.weak(Text::CaptureHelp.get());
                                 for app in &state.capture_apps {
                                     ui.separator();
                                     ui.strong(&app.name);
                                     ui.push_id(&app.app_id, |ui| {
                                         ui.horizontal_wrapped(|ui| {
                                             for (permission, label) in [
-                                                (ScreenCapturePermission::Ask, "Ask"),
-                                                (ScreenCapturePermission::Allow, "Allow"),
-                                                (ScreenCapturePermission::Deny, "Don't Allow"),
+                                                (ScreenCapturePermission::Ask, Text::Ask),
+                                                (ScreenCapturePermission::Allow, Text::Allow),
+                                                (ScreenCapturePermission::Deny, Text::Deny),
                                             ] {
-                                                if ui
-                                                    .selectable_label(
+                                                if tag(
+                                                    &format!("{}:{}", label.key(), app.app_id),
+                                                    ui.selectable_label(
                                                         app.permission == permission,
-                                                        label,
+                                                        label.get(),
                                                     )
                                                     .accessible_name(format!(
-                                                        "{label} screen capture for {}",
-                                                        app.name
-                                                    ))
-                                                    .clicked()
+                                                        "{} · {}",
+                                                        label.get(),
+                                                        Text::CaptureFor.with(&app.name)
+                                                    )),
+                                                )
+                                                .clicked()
                                                     && app.permission != permission
                                                 {
                                                     capture_change =

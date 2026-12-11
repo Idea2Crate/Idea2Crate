@@ -24,6 +24,8 @@ pub(crate) mod startup;
 pub(crate) mod viewports;
 #[cfg(feature = "launcher")]
 pub(crate) mod worker_app;
+#[cfg(feature = "launcher")]
+mod worker_glyphs;
 
 fn available_document() -> Result<web_sys::Document, JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("window unavailable"))?;

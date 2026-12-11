@@ -1,4 +1,5 @@
 import {mountManifest, mountRoot, readMounts} from './mounts.mjs';
+import {t} from './i18n.mjs';
 
 const mounted = new WeakSet();
 let threaded = false;
@@ -73,7 +74,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
     const failure = status ?? document.querySelector('#status');
     if (failure) {
       failure.setAttribute('data-startup-error', threadError);
-      failure.textContent = `Rust thread failed: ${threadError}`;
+      failure.textContent = t('threadFailed', threadError);
     }
     return;
   }
@@ -109,7 +110,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
   async function launch() {
     if (status?.hasAttribute('data-startup-error')) {
       status.removeAttribute('data-startup-error');
-      status.textContent = 'Loading…';
+      status.textContent = t('runtimeLoading');
     }
     try {
       handle = await start({generation, reset});
@@ -119,7 +120,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
       if (status && !stopped) {
         const failure = String(error) || 'Unknown error';
         status.setAttribute('data-startup-error', failure);
-        status.textContent = `Loading failed: ${failure}`;
+        status.textContent = t('runtimeFailed', failure);
         if (!status.isConnected) document.body.append(status);
       }
       throw error;

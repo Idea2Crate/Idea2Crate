@@ -9,7 +9,7 @@ use http_body_util::{BodyExt, Full, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
     Method, StatusCode,
     body::{Bytes, Frame, Incoming},
-    header,
+    header::{self, HeaderValue},
     server::conn::http1,
     service::service_fn,
 };
@@ -22,7 +22,7 @@ use std::{
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     ops::Range,
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -36,6 +36,15 @@ const FILE_CHUNK_SIZE: u64 = 64 * 1024;
 pub type Request = hyper::Request<Incoming>;
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 pub type Response = hyper::Response<Body>;
+
+struct Resources {
+    assets: Assets,
+    files: mounts::Files,
+    // Resources indexed from a package keep the same bytes for this listener.
+    // A new listener may index a different package at the same URL.
+    etag: HeaderValue,
+}
+
 pub async fn serve(
     assets: Assets,
     files: mounts::Files,
@@ -43,7 +52,12 @@ pub async fn serve(
     transport: Transport,
 ) -> Result<()> {
     let listener = listen(address, &transport).await?;
-    let resources = Arc::new((assets, files));
+    let revision = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let resources = Arc::new(Resources {
+        assets,
+        files,
+        etag: HeaderValue::from_str(&format!("\"{revision:x}\""))?,
+    });
     let mut connections = JoinSet::new();
     loop {
         let (socket, peer) = tokio::select! {
@@ -145,7 +159,7 @@ async fn serve_connection<F, Fut>(
         .await;
 }
 
-async fn respond(request: Request, resources: Arc<(Assets, mounts::Files)>) -> Response {
+async fn respond(request: Request, resources: Arc<Resources>) -> Response {
     if request.method() != Method::GET && request.method() != Method::HEAD {
         return empty(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -178,8 +192,9 @@ async fn respond(request: Request, resources: Arc<(Assets, mounts::Files)>) -> R
             let resource = app.splitn(3, '/').nth(2).unwrap_or_default();
             (
                 app,
-                !resource.starts_with(mounts::PREFIX)
-                    && matches!(resource.rsplit('.').next(), Some("js" | "mjs" | "wasm")),
+                matches!(resource, mounts::MANIFEST | "icon.png")
+                    || resource.starts_with(mounts::PREFIX)
+                    || matches!(resource.rsplit('.').next(), Some("js" | "mjs" | "wasm")),
             )
         }
         _ => (name, false),
@@ -187,7 +202,11 @@ async fn respond(request: Request, resources: Arc<(Assets, mounts::Files)>) -> R
     let mime = mime_guess::from_path(name)
         .first_raw()
         .unwrap_or("application/octet-stream");
-    let (assets, files) = &*resources;
+    let Resources {
+        assets,
+        files,
+        etag,
+    } = &*resources;
     if let Some(namespace) = name.strip_suffix(mounts::MANIFEST)
         && assets.contains_key(name)
     {
@@ -198,31 +217,32 @@ async fn respond(request: Request, resources: Arc<(Assets, mounts::Files)>) -> R
             .is_some_and(|(name, _)| name.starts_with(&prefix))
         {
             let namespace = namespace.to_owned();
+            let resources = Arc::clone(&resources);
             return match spawn_blocking(move || {
-                mounts::manifest(&resources.0, &resources.1, &namespace)
+                mounts::manifest(&resources.assets, &resources.files, &namespace)
             })
             .await
             {
-                Ok(Ok(asset)) => send(&request, mime, asset, false),
+                Ok(Ok(asset)) => send(&request, mime, asset, cacheable.then_some(etag)),
                 _ => empty(StatusCode::INTERNAL_SERVER_ERROR),
             };
         }
     }
-    let asset = if let Some(asset) = assets.get(name) {
-        asset.clone()
+    let (asset, etag) = if let Some(asset) = assets.get(name) {
+        (asset.clone(), cacheable.then_some(etag))
     } else if let Some(mounted) = files.get(name).cloned() {
         match spawn_blocking(move || Asset::file(mounted.open_live()?)).await {
-            Ok(Ok(asset)) => asset,
+            Ok(Ok(asset)) => (asset, None),
             Ok(Err(_)) => return empty(StatusCode::NOT_FOUND),
             Err(_) => return empty(StatusCode::INTERNAL_SERVER_ERROR),
         }
     } else {
         return empty(StatusCode::NOT_FOUND);
     };
-    send(&request, mime, asset, cacheable)
+    send(&request, mime, asset, etag)
 }
 
-fn send(request: &Request, mime: &str, asset: Asset, cacheable: bool) -> Response {
+fn send(request: &Request, mime: &str, asset: Asset, etag: Option<&HeaderValue>) -> Response {
     let size = asset.len();
     let content_type = if mime.starts_with("text/") {
         format!("{mime}; charset=utf-8").into()
@@ -233,7 +253,7 @@ fn send(request: &Request, mime: &str, asset: Asset, cacheable: bool) -> Respons
         .header(header::CONTENT_TYPE, content_type.as_ref())
         .header(
             header::CACHE_CONTROL,
-            if cacheable {
+            if etag.is_some() {
                 "private, max-age=86400, immutable"
             } else {
                 "no-store"
@@ -242,19 +262,25 @@ fn send(request: &Request, mime: &str, asset: Asset, cacheable: bool) -> Respons
         .header(header::ACCEPT_RANGES, "bytes")
         .header("cross-origin-opener-policy", "same-origin")
         .header("cross-origin-embedder-policy", "require-corp");
+    if let Some(etag) = etag {
+        response = response.header(header::ETAG, etag);
+    }
     if mime == "text/html" {
         response = response.header("cross-origin-resource-policy", "cross-origin");
     }
-    let range =
-        if request.method() == Method::GET && !request.headers().contains_key(header::IF_RANGE) {
-            request
-                .headers()
-                .get(header::RANGE)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| byte_range(value, size))
-        } else {
-            None
-        };
+    let headers = request.headers();
+    let range = if request.method() == Method::GET
+        && headers
+            .get(header::IF_RANGE)
+            .is_none_or(|validator| Some(validator) == etag)
+    {
+        headers
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| byte_range(value, size))
+    } else {
+        None
+    };
     let (status, range) = match range {
         Some(range) if range.is_empty() => {
             return response

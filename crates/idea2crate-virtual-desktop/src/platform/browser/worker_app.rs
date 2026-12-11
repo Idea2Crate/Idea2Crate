@@ -1,5 +1,5 @@
 //! Run an eframe App on the desktop's OffscreenCanvas.
-use super::{host, launcher::DesktopApp};
+use super::{host, launcher::DesktopApp, worker_glyphs};
 use eframe::{App as _, Frame, egui, egui_glow, glow};
 use std::sync::Arc;
 use wasm_bindgen::{JsCast, prelude::*};
@@ -39,6 +39,7 @@ impl WorkerApp {
         let painter = egui_glow::Painter::new(gl.clone(), "", None, true)
             .map_err(|error| error.to_string())?;
         let context = egui::Context::default();
+        context.add_glyph_rasterizer(worker_glyphs::rasterizer());
         context.set_request_repaint_callback(|request| {
             request_repaint(request.delay.as_secs_f64() * 1000.0);
         });

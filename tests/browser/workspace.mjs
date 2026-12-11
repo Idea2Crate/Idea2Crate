@@ -2,13 +2,21 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
 
+const appIds = {
+  notes: 'org.idea2crate.notes',
+  settings: 'org.idea2crate.settings',
+  manager: 'org.idea2crate.app-manager',
+  other: 'dev.example.notes',
+  devNotes: '@0'
+};
+
 const [url, notes, settings, mixed, defaults] = process.argv.slice(2);
 assert.ok(url && notes && settings && mixed && defaults, 'Provide the desktop URLs and installable bundle paths');
 const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
 
 try {
-  const context = await browser.newContext({locale: 'en-US', viewport: {width: 1280, height: 820}});
+  const context = await browser.newContext({locale: 'zh-CN', viewport: {width: 1280, height: 820}});
   await context.addInitScript(() => {
     window.systemClipboardWrites = [];
     Object.defineProperty(navigator, 'clipboard', {value: {
@@ -29,8 +37,8 @@ try {
   });
   await page.goto(url);
   await page.locator('#desktop[data-ready]').waitFor();
-  const dock = page.getByRole('navigation', {name: 'Dock'});
-  const install = page.getByRole('dialog', {name: 'Install application'});
+  const dock = page.locator('#dock');
+  const install = page.locator('#install');
   async function iconFingerprint(container) {
     const image = container.locator('.tile img');
     await image.waitFor();
@@ -49,40 +57,40 @@ try {
     dataTransfer.items.add(new File([bundle], 'notes.i2app'));
     document.querySelector('#desktop').dispatchEvent(new DragEvent('drop', {bubbles: true, dataTransfer}));
   });
-  previewIcons.set('Notes', await iconFingerprint(install));
-  await install.getByRole('button', {name: 'Install', exact: true}).click();
-  await dock.getByRole('button', {name: 'Notes in Dock'}).waitFor();
+  previewIcons.set(appIds.notes, await iconFingerprint(install));
+  await install.locator('#install-confirm').click();
+  await dock.locator(`button[data-app-id="${appIds.notes}"]`).waitFor();
   assert.equal(await page.locator('.app-surface').count(), 0, 'installing a package does not execute it');
 
   await page.locator('#package').setInputFiles(settings);
-  previewIcons.set('System Settings', await iconFingerprint(install));
-  await install.getByRole('button', {name: 'Install', exact: true}).click();
-  await dock.getByRole('button', {name: 'System Settings in Dock'}).waitFor();
+  previewIcons.set(appIds.settings, await iconFingerprint(install));
+  await install.locator('#install-confirm').click();
+  await dock.locator(`button[data-app-id="${appIds.settings}"]`).waitFor();
   assert.equal(new Set(previewIcons.values()).size, previewIcons.size, 'each bundled app has distinct icon artwork');
-  for (const [name, fingerprint] of previewIcons) {
-    const dockEntry = dock.getByRole('button', {name: `${name} in Dock`});
-    const desktopEntry = page.locator('#icons').getByRole('button', {name, exact: true});
+  for (const [id, fingerprint] of previewIcons) {
+    const dockEntry = dock.locator(`button[data-app-id="${id}"]`);
+    const desktopEntry = page.locator(`#icons button[data-app-id="${id}"]`);
     assert.equal(await iconFingerprint(dockEntry), fingerprint);
     assert.equal(await iconFingerprint(desktopEntry), fingerprint);
   }
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
 
-  async function open(name) {
-    await dock.getByRole('button', {name: `${name} in Dock`, exact: true}).click();
-    const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[title="${name}"]`});
+  async function open(id) {
+    await dock.locator(`button[data-app-id="${id}"]`).click();
+    const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
     try {
       await app.ready();
     } catch (error) {
-      console.error(name, page.url(), await page.locator('#notice').textContent(), errors, failedRequests);
+      console.error(id, page.url(), await page.locator('#notice').textContent(), errors, failedRequests);
       throw error;
     }
     await page.waitForFunction(selector => document.querySelector(selector).style.clipPath.startsWith('path'), app.canvas);
     assert.equal(await page.locator('iframe').count(), 0);
     return app;
   }
-  const notesApp = await open('Notes');
+  const notesApp = await open(appIds.notes);
   const canvas = await notesApp.surface().boundingBox();
-  const notesWindow = (await notesApp.snapshot()).windows.find(window => window.title === 'Notes');
+  const notesWindow = (await notesApp.snapshot()).windows[0];
   assert.ok(notesWindow);
   const [left, top] = notesWindow.bounds;
   const sampleY = Math.floor(canvas.y + top + 96);
@@ -114,31 +122,31 @@ try {
     let previousLeft = left;
     for (const distance of [64, 130]) {
       await page.mouse.move(startX + distance, startY, {steps: 4});
-      await notesApp.waitForSnapshot((state, [left, distance]) =>
+      await notesApp.waitForSnapshot((state, [left, distance, windowId]) =>
         state.windows.some(window =>
-          window.title === 'Notes' && window.bounds[0] > left + distance - 32), [left, distance]);
+          window.id === windowId && window.bounds[0] > left + distance - 32), [left, distance, notesWindow.id]);
       await assertWallpaperAt(Math.floor(canvas.x + previousLeft) + 12, sampleY,
         'dragging reveals the wallpaper immediately');
-      const moved = (await notesApp.snapshot()).windows.find(window => window.title === 'Notes');
+      const moved = (await notesApp.snapshot()).windows.find(window => window.id === notesWindow.id);
       previousLeft = moved.bounds[0];
     }
   } finally {
     await page.mouse.up();
   }
-  await notesApp.control('MultilineTextInput', 'Note text').fill('Still running');
-  const settingsApp = await open('System Settings');
+  await notesApp.byKey('NoteText').fill('Still running');
+  const settingsApp = await open(appIds.settings);
   assert.equal(new URL(await notesApp.address()).origin, new URL(url).origin);
   assert.equal(new URL(await settingsApp.address()).origin, new URL(url).origin);
-  await settingsApp.control('Button', 'Tide').read();
+  await settingsApp.byKey('Tide').read();
   await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.label === 'Moss' && !control.disabled));
-  await settingsApp.control('Button', 'Moss').click();
+    control.key === 'Moss' && !control.disabled));
+  await settingsApp.byKey('Moss').click();
   await page.waitForFunction(() => document.querySelector('#desktop').dataset.wallpaper === 'moss');
   await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.label === 'Dark' && !control.disabled));
-  await settingsApp.control('Button', 'Dark').click();
+    control.key === 'Dark' && !control.disabled));
+  await settingsApp.byKey('Dark').click();
   await page.waitForFunction(() => document.documentElement.dataset.appearance === 'dark');
-  assert.equal((await notesApp.control('MultilineTextInput', 'Note text').read()).value, 'Still running');
+  assert.equal((await notesApp.byKey('NoteText').read()).value, 'Still running');
 
   const color = [210, 135, 83, 255];
   const image = await page.evaluate(([red, green, blue]) => {
@@ -154,12 +162,12 @@ try {
     return pixels.every((channel, index) => channel === color[index]);
   }, color);
   await settingsApp.waitForSnapshot(state => state.controls.some(control =>
-    control.label === 'Choose image…' && !control.disabled));
+    control.key === 'ChooseImage' && !control.disabled));
   const chooseImage = page.waitForEvent('filechooser');
-  await settingsApp.control('Button', 'Choose image…').click();
-  const picker = page.getByRole('dialog', {name: 'Choose wallpaper image'});
+  await settingsApp.byKey('ChooseImage').click();
+  const picker = page.locator('#wallpaper-picker');
   await Promise.race([chooseImage, picker.waitFor().then(() =>
-    picker.getByRole('button', {name: 'Choose image'}).click())]);
+    picker.locator('#wallpaper-picker-file').click())]);
   await (await chooseImage).setFiles({
     name: 'wallpaper.png',
     mimeType: 'image/png',
@@ -167,8 +175,8 @@ try {
   });
   await waitForImage();
 
-  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
-  assert.equal(await page.locator('#active-name').textContent(), 'Notes');
+  await dock.locator(`button[data-app-id="${appIds.notes}"]`).click();
+  assert.equal(await dock.locator('[data-active]').getAttribute('data-app-id'), appIds.notes);
   async function appWorker(app) {
     const url = new URL('app-worker.mjs', await app.address()).href;
     const worker = page.workers().find(worker => worker.url() === url);
@@ -176,7 +184,7 @@ try {
     return worker;
   }
   const blockedWorker = await appWorker(notesApp);
-  const waitCursor = '#desktop > canvas[title="Notes"]';
+  const waitCursor = notesApp.canvas;
   const blocked = blockedWorker.evaluate(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2200));
   try {
     await page.waitForFunction(selector => document.querySelector(selector)?.style.cursor === 'wait', waitCursor);
@@ -198,9 +206,9 @@ try {
     };
   });
   const pendingCapture = capture(notesApp);
-  const consent = page.getByRole('dialog', {name: 'Allow screen capture?'});
-  await consent.getByText('“Notes” wants to capture this virtual desktop.').waitFor();
-  await consent.getByRole('button', {name: 'Allow', exact: true}).click();
+  const consent = page.locator('#capture-permission');
+  await page.locator(`#capture-permission[open][data-app-id="${appIds.notes}"]`).waitFor();
+  await consent.locator('button[value="allow"]').click();
   const captured = await pendingCapture;
   assert.ok(captured.windowCount >= 2);
   assert.equal(captured.cornerAlpha, 255);
@@ -210,37 +218,36 @@ try {
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
   assert.notEqual(await page.locator('html').getAttribute('data-appearance'), 'dark');
   await page.goto(mixed);
-  await dock.getByRole('button', {name: 'System Settings in Dock'}).waitFor();
+  await dock.locator(`button[data-app-id="${appIds.settings}"]`).waitFor();
   assert.equal(await page.locator('.app-surface').count(), 0, 'multiple CLI inputs wait for the user to open an app');
-  const first = await open('notes');
-  const second = await open('System Settings');
+  const first = await open(appIds.devNotes);
+  const second = await open(appIds.settings);
   assert.notEqual(new URL(await first.address()).pathname, new URL(await second.address()).pathname);
-  assert.equal((await first.control('MultilineTextInput', 'Note text').read()).value, 'First note');
-  const manager = await open('App Manager');
+  assert.equal((await first.byKey('NoteText').read()).value, '');
+  const manager = await open(appIds.manager);
   await manager.waitForSnapshot(state => state.controls
-    .some(control => control.role === 'Button' && control.label === 'System Settings'));
-  await manager.control('Button', 'App Manager').click();
-  assert.ok((await manager.control('Button', 'Uninstall').read()).disabled);
-  for (const name of ['System Settings', 'notes']) {
-    await manager.control('Button', name).click();
+    .some(control => control.key === appIds.settings));
+  await manager.byKey(appIds.manager).click();
+  assert.ok((await manager.byKey('Uninstall').read()).disabled);
+  for (const id of [appIds.settings, appIds.devNotes]) {
+    await manager.byKey(id).click();
     page.once('dialog', dialog => dialog.accept());
-    await manager.control('Button', 'Uninstall').click();
-    await dock.getByRole('button', {name: `${name} in Dock`, exact: true}).waitFor({state: 'detached'});
-    await page.locator(`canvas.app-surface[title="${name}"]`).waitFor({state: 'detached'});
-    await manager.waitForSnapshot((state, name) => !state.controls
-      .some(control => control.role === 'Button' && control.label === name), name);
+    await manager.byKey('Uninstall').click();
+    await dock.locator(`button[data-app-id="${id}"]`).waitFor({state: 'detached'});
+    await page.locator(`canvas.app-surface[data-app-id="${id}"]`).waitFor({state: 'detached'});
+    await manager.waitForSnapshot((state, id) => !state.controls.some(control => control.key === id), id);
   }
   await page.goto(defaults);
-  const requestingApp = await open('Notes');
-  const declined = assert.rejects(capture(requestingApp), /Screen capture was declined/);
-  await consent.getByRole('button', {name: "Don't Allow", exact: true}).click();
+  const requestingApp = await open(appIds.notes);
+  const declined = assert.rejects(capture(requestingApp));
+  await consent.locator('button[value="deny"]').click();
   await declined;
-  const trustedSettings = await open('System Settings');
-  await trustedSettings.control('Button', 'Security').click();
-  const clipboardMode = page.getByRole('button', {name: 'System clipboard', exact: true});
-  const settingsClipboard = trustedSettings.control('CheckBox', 'System clipboard');
+  const trustedSettings = await open(appIds.settings);
+  await trustedSettings.byKey('Security').click();
+  const clipboardMode = page.locator('#system-clipboard');
+  const settingsClipboard = trustedSettings.byKey('SystemClipboard');
   const waitClipboard = checked => trustedSettings.waitForSnapshot(state => state.controls.some(control =>
-    control.label === 'System clipboard' && !control.disabled && control.checked === checked));
+    control.key === 'SystemClipboard' && !control.disabled && control.checked === checked));
   assert.equal(await clipboardMode.getAttribute('aria-pressed'), 'false');
   await waitClipboard(false);
   await clipboardMode.click();
@@ -248,14 +255,14 @@ try {
   await settingsClipboard.click();
   await page.waitForFunction(() => document.querySelector('#system-clipboard').getAttribute('aria-pressed') === 'false');
 
-  const source = await open('Notes');
-  const sourceText = source.control('MultilineTextInput', 'Note text');
+  const source = await open(appIds.notes);
+  const sourceText = source.byKey('NoteText');
   await sourceText.fill('Copied between APPs');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('ControlOrMeta+c');
   await source.waitForSnapshot(state => state.clipboard_has_text);
-  const target = await open('Other Notes');
-  const targetText = target.control('MultilineTextInput', 'Note text');
+  const target = await open(appIds.other);
+  const targetText = target.byKey('NoteText');
   await targetText.fill('');
   await page.keyboard.press('ControlOrMeta+v');
   await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Copied between APPs'));
@@ -264,8 +271,8 @@ try {
   const separate = await context.newPage();
   try {
     await separate.goto(defaults);
-    await separate.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
-    const app = new VirtualDesktopPage(separate, {canvas: 'canvas.app-surface[title="Notes"]'});
+    await separate.locator(`#dock [data-app-id="${appIds.notes}"]`).click();
+    const app = new VirtualDesktopPage(separate, {canvas: `canvas.app-surface[data-app-id="${appIds.notes}"]`});
     await app.ready();
     assert.equal((await app.snapshot()).clipboard_has_text, false);
   } finally {
@@ -285,37 +292,38 @@ try {
   });
   await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Paste from system'));
   await clipboardMode.click();
-  await open('System Settings');
-  async function changePermission(label, permission) {
-    await trustedSettings.waitForSnapshot((state, label) =>
+  await open(appIds.settings);
+  async function changePermission(action, permission) {
+    const key = `${action}:${appIds.notes}`;
+    await trustedSettings.waitForSnapshot((state, key) =>
       state.controls.some(control =>
-        control.label === label && !control.disabled), label);
+        control.key === key && !control.disabled), key);
     await trustedSettings.settle();
-    await trustedSettings.control('Button', label).click();
+    await trustedSettings.byKey(key).click();
     await trustedSettings.settle();
     const current = await (await appWorker(trustedSettings)).evaluate(async () =>
       JSON.parse(await self.sandboxDesktopSettings('screen-capture-permissions')));
     assert.equal(current.find(app => app.app_id === 'org.idea2crate.notes').permission, permission);
   }
-  await changePermission('Allow screen capture for Notes', 'allow');
-  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
+  await changePermission('Allow', 'allow');
+  await dock.locator(`button[data-app-id="${appIds.notes}"]`).click();
   assert.ok((await capture(requestingApp)).windowCount >= 2);
-  assert.equal(await consent.count(), 0);
-  await dock.getByRole('button', {name: 'System Settings in Dock'}).click();
-  await changePermission("Don't Allow screen capture for Notes", 'deny');
-  await dock.getByRole('button', {name: 'Notes in Dock', exact: true}).click();
-  await assert.rejects(capture(requestingApp), /Screen capture is blocked/);
+  assert.equal(await consent.evaluate(dialog => dialog.open), false);
+  await dock.locator(`button[data-app-id="${appIds.settings}"]`).click();
+  await changePermission('Deny', 'deny');
+  await dock.locator(`button[data-app-id="${appIds.notes}"]`).click();
+  await assert.rejects(capture(requestingApp));
   const originalUrl = await requestingApp.address();
   const binding = await page.request.head(new URL('virtual-desktop-notes.js', originalUrl).href);
   assert.ok(binding.ok());
   assert.match(binding.headers()['cache-control'], /private, max-age=\d+, immutable/);
   const mounts = await page.request.head(new URL('mounts.json', originalUrl).href);
-  assert.equal(mounts.headers()['cache-control'], 'no-store');
+  assert.match(mounts.headers()['cache-control'], /private, max-age=\d+, immutable/);
   await page.reload();
   await page.locator('#desktop[data-ready]').waitFor();
   const downloaded = page.waitForResponse(response =>
     response.url().endsWith('/virtual-desktop-notes.js') && response.ok());
-  const reopened = await open('Notes');
+  const reopened = await open(appIds.notes);
   await downloaded;
   assert.notEqual(await reopened.address(), originalUrl, 'reload uses fresh application resource URLs');
   assert.deepEqual(errors, []);

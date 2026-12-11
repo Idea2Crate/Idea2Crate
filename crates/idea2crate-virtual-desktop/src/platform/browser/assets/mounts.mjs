@@ -11,9 +11,7 @@ export async function mountManifest() {
 }
 
 export async function readMounts() {
-  const manifest = await mountManifest();
-  const paths = Array.isArray(manifest) ? manifest : Object.keys(manifest);
-  return Promise.all(paths.map(async path => {
+  return Promise.all(Object.keys(await mountManifest()).map(async path => {
     const url = new URL(path.split('/').map(encodeURIComponent).join('/'), mountRoot);
     return [path, new Uint8Array(await (await read(url)).arrayBuffer())];
   }));

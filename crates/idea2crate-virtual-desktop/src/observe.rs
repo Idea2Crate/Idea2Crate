@@ -45,6 +45,8 @@ pub struct WindowSnapshot {
 #[non_exhaustive]
 pub struct Control {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
     pub role: ControlRole,
     pub label: String,
     pub value: Option<String>,
@@ -281,6 +283,7 @@ impl egui::plugin::Plugin for Observer {
                     }
                     Some(Control {
                         id: id.0.to_string(),
+                        key: node.author_id().map(str::to_owned),
                         role: node.role().into(),
                         label: accessible_name(id.0, &nodes, &mut Vec::new()),
                         value: node.value().map(str::to_owned),

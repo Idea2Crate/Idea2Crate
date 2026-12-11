@@ -52,28 +52,34 @@ export class VirtualDesktopPage {
     }
   }
 
-  control(role, name, {window: windowName} = {}) {
+  byKey(key, {windowId} = {}) {
+    return this.control(undefined, undefined, {key, windowId});
+  }
+
+  control(role, name, {window: windowName, key, windowId: targetWindow} = {}) {
+    const selector = key ?? name;
     const read = async () => {
       const state = await this.snapshot();
-      let windowId;
+      let windowId = targetWindow;
       if (windowName !== undefined) {
         const windows = state.windows.filter(window => window.title === windowName);
         if (windows.length !== 1) throw new Error(`Expected one window named ${windowName}; found ${windows.length}`);
         windowId = windows[0].id;
       }
-      const matches = state.controls.filter(control => control.role === role && control.label === name
+      const matches = state.controls.filter(control =>
+        (key === undefined ? control.role === role && control.label === name : control.key === key)
         && (windowId === undefined || control.window === windowId));
       if (matches.length === 0) {
         const scope = windowName === undefined ? 'the current view' : `window ${JSON.stringify(windowName)}`;
-        throw new Error(`No ${role} named ${JSON.stringify(name)} in ${scope}.`);
+        throw new Error(`No control matching ${JSON.stringify(selector)} in ${scope}.`);
       }
-      if (matches.length > 1) throw new Error(`Found ${matches.length} ${role} controls named ${JSON.stringify(name)}. Scope repeated names to a window.`);
+      if (matches.length > 1) throw new Error(`Found ${matches.length} controls matching ${JSON.stringify(selector)}. Scope repeated controls to a window.`);
       return {state, control: matches[0]};
     };
     const point = async () => {
       if (!await this.surface().isVisible()) throw new Error('Virtual Desktop application surface is hidden.');
       const {state, control} = await read();
-      if (control.disabled) throw new Error(`${name} is disabled`);
+      if (control.disabled) throw new Error(`${selector} is disabled`);
       const [left, top, right, bottom] = control.bounds;
       const [x0, y0, x1, y1] = state.bounds;
       const clipped = [Math.max(left, x0), Math.max(top, y0), Math.min(right, x1), Math.min(bottom, y1)];
@@ -90,7 +96,7 @@ export class VirtualDesktopPage {
           && Math.abs(canvas.x + pointer.position[0] * zoom - at[0]) <= 1
           && Math.abs(canvas.y + pointer.position[1] * zoom - at[1]) <= 1,
         undefined, {timeout: 1500}).catch(error => {
-          throw new Error(`Pointer could not reach ${name}. Make the control visible before interacting with it.`, {cause: error});
+          throw new Error(`Pointer could not reach ${selector}. Make the control visible before interacting with it.`, {cause: error});
         });
       }
       return at;

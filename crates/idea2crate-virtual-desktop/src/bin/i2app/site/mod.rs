@@ -6,9 +6,9 @@ use crate::{
     asset::Assets,
     cli::ExportSiteOptions,
     embedded, mounts,
-    package::{self, Bundle, MANIFEST, SITE_INDEX, Version},
+    package::{self, Bundle, MANIFEST, Version},
 };
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -25,21 +25,14 @@ pub(super) const URL_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
 const ISOLATION_MODULE: &str = "site-isolation.mjs";
 
 fn runtime_assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
-    let thread_paths = bundle.thread_runtime_paths();
+    let thread_path = bundle.thread_runtime_path();
     let mut assets = bundle.assets;
-    for path in thread_paths {
-        assets.insert(path, embedded::THREADS.to_vec().into());
-    }
+    assets.insert(thread_path, embedded::THREADS.to_vec().into());
     mounts::overlay(&mut assets, live_files);
     let manifest = mounts::manifest(&assets, &mounts::Files::new(), "")?;
     assets.insert(mounts::MANIFEST.into(), manifest);
-    if !bundle.runtime.is_web() {
-        assets.insert(
-            "emscripten.mjs".into(),
-            embedded::EMSCRIPTEN.to_vec().into(),
-        );
-    }
     assets.extend([
+        ("i18n.mjs".into(), embedded::I18N.to_vec().into()),
         ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
         ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
         (
@@ -53,9 +46,6 @@ fn runtime_assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> 
 }
 
 pub(super) fn guest_assets(bundle: Bundle, files: &mounts::Files) -> Result<Assets> {
-    if !bundle.runtime.is_web() {
-        return Err("the virtual desktop requires a wasm-bindgen WebAssembly app".into());
-    }
     let mut assets = runtime_assets(bundle, files)?;
     assets.insert(
         "app-worker.mjs".into(),
@@ -66,6 +56,7 @@ pub(super) fn guest_assets(bundle: Bundle, files: &mounts::Files) -> Result<Asse
 
 pub(super) fn local_install_assets() -> Assets {
     BTreeMap::from([
+        ("i18n.mjs".into(), embedded::I18N.to_vec().into()),
         ("install.mjs".into(), embedded::INSTALL.to_vec().into()),
         (
             "app-worker.mjs".into(),
@@ -87,69 +78,7 @@ pub(super) fn local_install_assets() -> Assets {
     ])
 }
 
-pub fn assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
-    desktop_assets(bundle, live_files, false)
-}
-
-fn desktop_assets(
-    bundle: Bundle,
-    live_files: &mounts::Files,
-    service_worker: bool,
-) -> Result<Assets> {
-    let site = bundle.entry == SITE_INDEX;
-    let mut index = if site {
-        embedded::DESKTOP_HTML.to_owned()
-    } else {
-        let entry = utf8_percent_encode(&bundle.entry, URL_COMPONENT).to_string();
-        let metadata = bundle.install.as_ref().map_or_else(String::new, |info| {
-            let info = &info.application;
-            let name = page::escape(&info.name);
-            let icon = if info.icon.is_some() {
-                "\n<link rel=\"icon\" href=\"./icon.png\">"
-            } else {
-                ""
-            };
-            format!(r#"<meta name="application-name" content="{name}">{icon}"#)
-        });
-        let runtime = if bundle.runtime.is_web() {
-            "web"
-        } else {
-            "emscripten"
-        };
-        embedded::APP_HTML
-            .replace("{{APPLICATION_MODULE}}", &entry)
-            .replace("{{APPLICATION_RUNTIME}}", runtime)
-            .replace("{{APPLICATION_METADATA}}", &metadata)
-    };
-    let mut assets = runtime_assets(bundle, live_files)?;
-    let isolation = if service_worker {
-        assets.insert(
-            ISOLATION_MODULE.into(),
-            embedded::SITE_ISOLATION.to_vec().into(),
-        );
-        ISOLATION_MODULE
-    } else {
-        ""
-    };
-    if site {
-        index = index.replace("{{ISOLATION_MODULE}}", isolation);
-    }
-    assets.extend([
-        ("index.html".into(), index.into_bytes().into()),
-        ("client.mjs".into(), embedded::CLIENT.to_vec().into()),
-    ]);
-    Ok(assets)
-}
-
-fn public_site(
-    mut bundle: Bundle,
-    name: String,
-    download: Option<String>,
-    links: &[String],
-) -> Result<Bundle> {
-    if !bundle.runtime.is_web() {
-        return Err("a named demo page requires wasm-bindgen browser bindings".into());
-    }
+fn version_bindings(bundle: &mut Bundle) -> Result<()> {
     let manifest = bundle
         .assets
         .remove(MANIFEST)
@@ -168,22 +97,16 @@ fn public_site(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let prefix = format!("app-{digest}/pkg");
-    let bindings = format!("{prefix}/{}", bundle.entry);
-    let mut assets = bundle
-        .assets
+    bundle.entry = format!("{prefix}/{}", bundle.entry);
+    bundle.assets = std::mem::take(&mut bundle.assets)
         .into_iter()
-        .map(|(name, bytes)| (format!("site/{prefix}/{name}"), bytes))
+        .map(|(name, bytes)| (format!("{prefix}/{name}"), bytes))
         .collect();
-    let html = page::render_export(&name, &bindings, download.as_deref(), links, &mut assets)?;
-    assets.insert(SITE_INDEX.into(), html.into_bytes().into());
-    version.entry = SITE_INDEX.into();
-    assets.insert(MANIFEST.into(), serde_json::to_vec_pretty(&version)?.into());
-    Ok(Bundle {
-        entry: version.entry,
-        assets,
-        runtime: version.runtime,
-        install: None,
-    })
+    version.entry.clone_from(&bundle.entry);
+    bundle
+        .assets
+        .insert(MANIFEST.into(), serde_json::to_vec_pretty(&version)?.into());
+    Ok(())
 }
 
 pub fn export(options: ExportSiteOptions) -> Result<()> {
@@ -196,26 +119,57 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
     };
     check_destination(&output)?;
     let source = options.source;
-    let input_type = source.extension().and_then(|extension| extension.to_str());
-    let directory = source.is_dir();
-    let mut bundle = if let Some(name) = options.name {
-        if directory || !matches!(input_type, Some("wasm" | "js")) {
-            return Err("--name requires .wasm or Web .js input".into());
+    let mut bundle = package::open(&source, &options.bindings, false)?;
+    let name = match options.name {
+        Some(name) => {
+            if source
+                .extension()
+                .is_some_and(|ext| ext == package::EXTENSION)
+            {
+                return Err("--name requires .wasm or .js input".into());
+            }
+            version_bindings(&mut bundle)?;
+            name
         }
-        let bundle = package::open(&source, &options.bindings, true)?;
-        public_site(bundle, name, options.download, &options.link)?
-    } else if matches!(input_type, Some("wasm" | "js" | package::EXTENSION)) && !directory {
-        package::open(&source, &options.bindings, true)?
-    } else {
-        package::read_site(&source)?
+        None => bundle.install.as_ref().map_or_else(
+            || {
+                let stem = bundle.entry.trim_end_matches(".js");
+                let name = stem.replace('_', " ");
+                if name.trim().is_empty() {
+                    stem.to_owned()
+                } else {
+                    name
+                }
+            },
+            |info| info.application.name.clone(),
+        ),
     };
     mounts::copy(&mut bundle.assets, &options.copy.files)?;
+    let entry = bundle.entry.clone();
+    let mut assets = runtime_assets(bundle, &BTreeMap::new())?;
+    let html = page::render_export(
+        &name,
+        &entry,
+        options.download.as_deref(),
+        &options.link,
+        !options.no_service_worker,
+        &mut assets,
+    )?;
+    assets.extend([
+        ("index.html".into(), html.into_bytes().into()),
+        ("client.mjs".into(), embedded::CLIENT.to_vec().into()),
+    ]);
+    if !options.no_service_worker {
+        assets.insert(
+            ISOLATION_MODULE.into(),
+            embedded::SITE_ISOLATION.to_vec().into(),
+        );
+    }
     fs::create_dir_all(parent)?;
     let staging = tempfile::tempdir_in(parent)?;
     let completed = staging.path().join("desktop");
     fs::create_dir(&completed)?;
     fs::File::create_new(completed.join(".nojekyll"))?;
-    let assets = desktop_assets(bundle, &BTreeMap::new(), !options.no_service_worker)?;
     for (name, asset) in assets {
         // Require portable relative paths before materializing archive entries.
         if name.contains(['\\', ':'])

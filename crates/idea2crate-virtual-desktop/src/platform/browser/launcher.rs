@@ -139,6 +139,9 @@ impl DesktopApp {
 
 impl App for DesktopApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
+        if let Some(title) = super::viewports::take_root_title(ui.ctx()) {
+            self.title = title;
+        }
         self.desktop.show_workspace(ui, &self.title, |ui| {
             if let Some((label, target)) = &self.page_links {
                 egui::Panel::bottom("sandbox-page-links")

@@ -12,8 +12,10 @@ central policy service. Repository setup skills are explicitly invoked.
   virtual desktop, optional Web launcher and CLI.
 - `crates/idea2crate-virtual-desktop-macros/`: the launcher attribute that exports the browser
   entry from an eframe App factory.
-- `crates/idea2crate-file-dialog/`: a reusable egui Open/Save dialog and directory
+- `crates/idea2crate-file-dialog/`: a shared Open/Save interface and directory
   listing backed by `std::fs`.
+- `crates/idea2crate-ui/`: shared localized labels and accessibility identifiers
+  for bundled Rust apps. The browser shell keeps its labels in `i18n.mjs`.
 - `examples/notes/`: a plain-text editor that shares its UI, file picker and
   file operations between native and WASM.
 - [`apps/system-settings/`](../apps/system-settings/): an independently packaged UI for the desktop settings API.
@@ -51,23 +53,31 @@ Paths in this table start at `crates/idea2crate-virtual-desktop/`.
 | [`src/observe.rs`](../crates/idea2crate-virtual-desktop/src/observe.rs), [`src/desktop.rs`](../crates/idea2crate-virtual-desktop/src/desktop.rs) | Shared egui observations, session state and desktop operations. |
 | [`src/platform/browser/`](../crates/idea2crate-virtual-desktop/src/platform/browser/) | Browser launcher, bridge and viewport handling. The crate exposes browser APIs through `web`. |
 | [`src/platform/browser/assets/`](../crates/idea2crate-virtual-desktop/src/platform/browser/assets/), [`src/platform/browser/sysroot/`](../crates/idea2crate-virtual-desktop/src/platform/browser/sysroot/) | Shipped HTML and JavaScript, plus the Wasm implementations behind Rust's `std::fs` and `std::thread`. The supported build script is [`sysroot/build.py`](../crates/idea2crate-virtual-desktop/sysroot/build.py). |
-| [`src/bin/i2app/`](../crates/idea2crate-virtual-desktop/src/bin/i2app/) | CLI dispatch and shared assets. `package/` builds and reads bundles, `serve/` runs the desktop and app HTTP servers, and `site/` exports static pages. |
+| [`src/bin/i2app/`](../crates/idea2crate-virtual-desktop/src/bin/i2app/) | CLI dispatch and shared assets. `package/` builds and reads bundles, `serve/` serves the desktop and its apps on one HTTP listener, and `site/` exports standalone app pages. |
 
 The CLI maps browser source assets to public paths such as `/client.mjs` and
 `/launch.mjs`. Keep these URLs and linked JS module paths stable when moving sources.
 System Settings, Task Manager, App Manager and Files use the permission-gated
-desktop API from their own installable packages. Files uses the same directory
-listing as the Notes picker. To open a file, the desktop sends the selected
+desktop API from their own installable packages. Files and the file chooser
+share directory enumeration. The virtual desktop owns the chooser and requests
+directory entries from each app's filesystem. Native windows use the operating
+system dialog through rfd. Standalone Web exports use the shared egui fallback.
+To open a file from Files, the desktop sends the selected
 workspace path to Notes as egui file input. Notes opens it using standard Rust I/O.
 The desktop document owns the writable workspace, clipboard and window composition. Each
 app runs its Rust UI on a dedicated Worker and draws into an OffscreenCanvas
 transferred from the desktop. The page owns browser input and monitors each
 app for stalls. App Workers schedule frames on demand.
+The desktop background canvas renders the wallpaper and shortcuts. Captures
+read that same surface and composite visible app windows in desktop stacking order.
 Package and command-line mounts use app-local copy-on-write. The threaded
 standard library starts with a manifest of mount paths and sizes. Reads on an
 app's UI Worker or a Rust background thread fetch only the requested byte
 ranges while the desktop and other apps keep responding.
-The HTTP host reads live file sizes when it serves a mount manifest.
+The HTTP host reads live file sizes when it serves a mount manifest. Each
+desktop page reuses its app manifests, icons and cached ranges of packaged files.
+A page reload requests fresh metadata and resource URLs. Live file contents
+are read without HTTP caching.
 The `apps/` directory next to a built `i2app` executable contains preinstallable
 packages. The workspace's `apps/` directory contains application source.
 
@@ -83,7 +93,8 @@ The HTTP file handler accepts GET and HEAD and streams requested byte ranges
 from stored ZIP entries or read-only mount handles. The access log goes to
 stderr. The desktop page manages app windows, runtime file changes and locally
 installed packages in the browser. A browser reload resets that page state and
-uses fresh resource URLs. App scripts and WASM can be cached within one page.
+uses fresh resource URLs. App scripts use the browser cache, and the page reuses
+each app's compiled WASM module when it starts a new Worker.
 Local package installation uses a Service Worker on HTTPS or loopback. Run
 trusted packages because apps and the desktop share an origin.
 CI builds the Virtual Desktop CLI and WASM fixtures in release mode. It passes the raw WASM to
@@ -130,9 +141,8 @@ release. The home page points to these guides and examples:
 - **Agent UI testing.** Find the browser client, snapshot protocol and reset
   behavior in the [crate README](../crates/idea2crate-virtual-desktop/README.md), with
   a browser demo in [Notes](../examples/notes/).
-- **Compatibility.** Link to the crate's supported desktop APIs and the
-  Emscripten status in the quick start. Distinguish browser simulations from
-  behavior verified on a native machine.
+- **Compatibility.** Link to the supported desktop APIs in the quick start.
+  Distinguish browser simulations from behavior verified on a native machine.
 
 ## Virtual Desktop release
 

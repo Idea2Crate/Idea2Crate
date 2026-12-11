@@ -101,7 +101,7 @@ pub(super) async fn serve(
             embedded::WORKSPACE_HTML
                 .replace("{{VERSION}}", env!("CARGO_PKG_VERSION"))
                 .replace("{{HOST_API}}", DESKTOP_API_VERSION)
-                .replace("{{FORMAT}}", &package::INSTALLABLE_FORMAT.to_string())
+                .replace("{{FORMAT}}", &package::FORMAT_VERSION.to_string())
                 .replace("{{AUTOSTART}}", &autostart)
                 .replace(
                     "{{CLIPBOARD_MODE}}",
@@ -115,6 +115,10 @@ pub(super) async fn serve(
                 .into(),
         ),
         ("workspace.mjs".into(), embedded::WORKSPACE.to_vec().into()),
+        (
+            "file-dialog.mjs".into(),
+            embedded::FILE_DIALOG.to_vec().into(),
+        ),
         (
             "workspace.css".into(),
             embedded::WORKSPACE_STYLE.to_vec().into(),
@@ -131,6 +135,7 @@ pub(super) async fn serve(
     let mut entries = Vec::new();
     for (id, (bundle, info, explicit)) in packages {
         let mut entry = serde_json::to_value(&info)?;
+        entry["entry"] = bundle.entry.clone().into();
         if let Some(icon) = &info.application.icon {
             entry["icon_url"] = format!("apps/{id}/{icon}").into();
         }
@@ -150,6 +155,7 @@ pub(super) async fn serve(
     let mut dev_entries = Vec::new();
     for app in development {
         let mut entry = serde_json::to_value(&app.app)?;
+        entry["entry"] = app.bundle.entry.clone().into();
         entry["url"] = app.index(&mut assets, &mut files)?.into();
         dev_entries.push(entry);
     }

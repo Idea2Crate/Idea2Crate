@@ -22,7 +22,7 @@ async function open(scale = 1, query = '') {
   return app;
 }
 
-const noteText = app => app.control('MultilineTextInput', 'Note text');
+const noteText = app => app.byKey('NoteText');
 
 try {
   const apps = await Promise.all([open(), open(), open(2)]);
@@ -33,13 +33,13 @@ try {
     await app.page.keyboard.press('ControlOrMeta+a');
     await app.page.keyboard.press('ControlOrMeta+x');
     await app.waitForSnapshot(state => state.clipboard_has_text && state.controls.some(
-      control => control.label === 'Note text' && control.value === ''));
+      control => control.key === 'NoteText' && control.value === ''));
   }));
 
   await Promise.all(apps.map(async (app, worker) => {
     await app.page.keyboard.press('ControlOrMeta+v');
     await app.waitForSnapshot(state => state.controls.some(
-      control => control.label === 'Note text' && control.value === `worker-${worker}`));
+      control => control.key === 'NoteText' && control.value === `worker-${worker}`));
   }));
 
   const resetting = apps[0];
@@ -49,7 +49,7 @@ try {
     previousGeneration);
   await Promise.all([earlier, resetting.reset()]);
   assert.equal((await resetting.snapshot()).generation, previousGeneration + 2);
-  assert.equal((await noteText(resetting).read()).value, 'First note');
+  assert.equal((await noteText(resetting).read()).value, '');
   assert.equal((await resetting.snapshot()).clipboard_has_text, true, 'reset leaves the page clipboard intact');
   assert.equal((await noteText(apps[1]).read()).value, 'worker-1');
   assert.equal((await noteText(apps[2]).read()).value, 'worker-2');

@@ -1,34 +1,15 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {copyFile, cp, link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
+import {copyFile, link, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {testServers} from './servers.mjs';
 
 const target = fileURLToPath(new URL('../../target/', import.meta.url));
 const empty = await mkdtemp(join(tmpdir(), 'virtual-desktop-test-'));
-const servers = [];
-
-function startServer(executable, args, options) {
-  const app = spawn(executable, ['run', '--no-system-clipboard', ...args],
-    {...options, stdio: ['ignore', 'pipe', 'pipe']});
-  const closed = new Promise(resolve => app.once('close', resolve));
-  servers.push({app, closed});
-  let diagnostics = '';
-  app.stderr.on('data', data => { diagnostics += data; });
-  return new Promise((resolve, reject) => {
-    let output = '';
-    const timeout = setTimeout(() => reject(Error(`Server failed to start: ${diagnostics}`)), 60000);
-    app.once('error', error => { clearTimeout(timeout); reject(error); });
-    app.once('close', code => { clearTimeout(timeout); reject(Error(`Server exited (${code}): ${diagnostics}`)); });
-    app.stdout.on('data', data => {
-      output += data;
-      const url = output.match(/^Serving HTTP on (?:127\.0\.0\.1|::1?) port \d+ \((http:\/\/(?:127\.0\.0\.1|\[::1\]):\d+\/)\) \.\.\.$/m)?.[1];
-      if (url) { clearTimeout(timeout); resolve(url); }
-    });
-  });
-}
+const {start: startServer, close: closeServers} = testServers();
 
 async function startApp(url) {
   const {development: [appInfo]} = await (await fetch(new URL('catalog.json', url))).json();
@@ -56,6 +37,8 @@ try {
   await mkdir(join(seeds, 'replaced'));
   await writeFile(join(seeds, 'replaced', 'nested.txt'), 'Bundled child');
   await writeFile(join(seeds, '.hidden'), 'Hidden file');
+  const binaryAsset = Uint8Array.of(0, 128, 255);
+  await writeFile(join(seeds, 'data.bin'), binaryAsset);
   execFileSync(command, ['pack', notesWasm, '--copy', `${seeds}:notes`, '-o', notesBundle]);
   execFileSync(command, ['pack', join(compiled, 'virtual_desktop_startup_failure.wasm'), '-o', failureBundle]);
   const originalNotes = await readFile(notesBundle);
@@ -129,13 +112,7 @@ try {
   execFileSync(command, ['export-site', rawWasm, '--name', 'Notes & tools',
     '--link', 'Demo notice|说明', draftFile, '-c', `${draftFile}:notes/draft.txt`,
     '-o', rawSite], {cwd: empty});
-  const site = join(empty, 'built-site');
-  await cp(join(rawSite, 'site'), site, {recursive: true});
-  const binaryAsset = Uint8Array.of(0, 128, 255);
-  await writeFile(join(site, 'data.bin'), binaryAsset);
-  const siteBundle = join(empty, 'site.i2app');
-  execFileSync(command, ['pack', '--site', site, '-o', siteBundle]);
-  for (const [app, bundle] of [['notes', notesBundle], ['modules', failureBundle], ['site', siteBundle]]) {
+  for (const [app, bundle] of [['notes', notesBundle], ['modules', failureBundle]]) {
     execFileSync(command, ['export-site', bundle, '-o', join(staticRoot, app)], options);
   }
   assert.equal(await readFile(join(staticRoot, 'notes/files/notes/draft.txt'), 'utf8'), 'Bundled draft');
@@ -148,67 +125,49 @@ try {
   }
   assert.equal(await readFile(join(overlaidSite, 'files/notes/keep.txt'), 'utf8'), 'Bundled sibling');
   assert.deepEqual(await readFile(notesBundle), originalNotes);
-  for (const app of ['notes', 'raw', 'site']) {
+  for (const app of ['notes', 'raw', 'modules']) {
     assert.equal((await readFile(join(staticRoot, app, '.nojekyll'))).length, 0);
   }
   const exported = join(empty, 'exported-site');
   await mkdir(exported);
-  execFileSync(command, ['export-site', site, '--no-service-worker', '-o', exported]);
-  assert.deepEqual(new Uint8Array(await readFile(join(exported, 'site/data.bin'))), binaryAsset);
-  const occupied = spawnSync(command, ['export-site', site, '-o', exported], {encoding: 'utf8'});
+  execFileSync(command, ['export-site', notesBundle, '--no-service-worker', '-o', exported]);
+  assert.ok(!(await readdir(exported)).includes('site-isolation.mjs'));
+  const exportedBinary = join(exported, 'files/notes/data.bin');
+  assert.deepEqual(new Uint8Array(await readFile(exportedBinary)), binaryAsset);
+  const occupied = spawnSync(command, ['export-site', notesBundle, '-o', exported], {encoding: 'utf8'});
   assert.equal(occupied.status, 1, 'static export must preserve an existing site');
   assert.match(occupied.stderr, /output directory must be empty/);
-  assert.deepEqual(new Uint8Array(await readFile(join(exported, 'site/data.bin'))), binaryAsset);
+  assert.deepEqual(new Uint8Array(await readFile(exportedBinary)), binaryAsset);
   if (process.platform !== 'win32') {
     const unrelated = join(empty, 'unrelated-directory');
     const alias = join(empty, 'linked-output');
     await mkdir(unrelated);
     await symlink(unrelated, alias, 'dir');
-    const linked = spawnSync(command, ['export-site', site, '-o', alias], {encoding: 'utf8'});
+    const linked = spawnSync(command, ['export-site', notesBundle, '-o', alias], {encoding: 'utf8'});
     assert.equal(linked.status, 1, 'static export must reject a linked output directory');
     assert.deepEqual(await readdir(unrelated), []);
   }
-  const original = await readFile(siteBundle);
   const incompatibleWasm = join(empty, 'incompatible.wasm');
   await writeFile(incompatibleWasm, Buffer.of(0, 97, 115, 109, 1, 0, 0, 0));
-  const incompatible = spawnSync(command, ['pack', incompatibleWasm, '-o', siteBundle], {encoding: 'utf8'});
+  const incompatible = spawnSync(command, ['pack', incompatibleWasm, '-o', notesBundle], {encoding: 'utf8'});
   assert.equal(incompatible.status, 1, 'a WASM module without a web app entry must be rejected');
   assert.match(incompatible.stderr, /wasm32-unknown-unknown/);
-  assert.deepEqual(await readFile(siteBundle), original);
-  const entry = join(site, 'index.html');
-  const savedEntry = join(site, 'index.saved.html');
-  await rename(entry, savedEntry);
-  const missing = spawnSync(command, ['pack', '--site', site, '-o', siteBundle], {encoding: 'utf8'});
-  assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /site directory must contain index\.html/);
-  assert.deepEqual(await readFile(siteBundle), original);
-  await rename(savedEntry, entry);
-  const appDir = (await readdir(site)).find(name => name.startsWith('app-'));
+  assert.deepEqual(await readFile(notesBundle), originalNotes);
+  const appDir = (await readdir(rawSite)).find(name => name.startsWith('app-'));
   assert.ok(appDir, 'named export contains a versioned app directory');
-  const pkg = join(site, appDir, 'pkg');
-  await writeFile(join(pkg, 'notes_v1_bg.wasm'), '');
-  for (const input of [[join(pkg, 'notes_v1.js')], ['--site', site]]) {
-    const incomplete = spawnSync(command, ['pack', ...input, '-o', siteBundle], {encoding: 'utf8'});
-    assert.equal(incomplete.status, 1, `pack ${input.join(' ')} must reject a broken WASM file`);
-    assert.match(incomplete.stderr, /notes_v1_bg\.wasm has an invalid WebAssembly header/);
-    assert.ok((await readFile(siteBundle)).equals(original), 'a failed repack preserves the previous bundle');
-  }
-  await rm(site, {recursive: true});
-  const siteUrl = await startServer(command, [siteBundle], options);
+  const broken = join(empty, 'broken-bindings');
+  await mkdir(broken);
+  await copyFile(join(rawSite, appDir, 'pkg/notes_v1.js'), join(broken, 'notes_v1.js'));
+  await writeFile(join(broken, 'notes_v1_bg.wasm'), '');
+  const incomplete = spawnSync(command, ['pack', join(broken, 'notes_v1.js'), '-o', notesBundle], {encoding: 'utf8'});
+  assert.equal(incomplete.status, 1, 'pack must reject a broken WASM file');
+  assert.match(incomplete.stderr, /notes_v1_bg\.wasm has an invalid WebAssembly header/);
+  assert.deepEqual(await readFile(notesBundle), originalNotes);
   const client = new URL('../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs', import.meta.url);
   assert.deepEqual(await readFile(join(exported, 'client.mjs')), await readFile(client));
   assert.deepEqual(Buffer.from(await (await fetch(new URL('client.mjs', notesUrl))).arrayBuffer()),
     await readFile(client));
-  for (const path of ['index.html', 'client.mjs', 'site/index.html']) {
-    const response = await fetch(new URL(path, siteUrl));
-    assert.equal(response.status, 200, path);
-    const hostAsset = await readFile(join(exported, path));
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), hostAsset, path);
-    if (path !== 'index.html') {
-      assert.deepEqual(await readFile(join(staticRoot, 'site', path)), hostAsset, path);
-    }
-  }
-  const binary = await fetch(new URL('site/data.bin', siteUrl));
+  const binary = await fetch(new URL('files/notes/data.bin', notes.url));
   assert.equal(binary.status, 200);
   assert.equal(binary.headers.get('content-type'), 'application/octet-stream');
   assert.deepEqual(new Uint8Array(await binary.arrayBuffer()), binaryAsset);
@@ -224,7 +183,6 @@ try {
     assert.equal(header.status, 206);
     assert.deepEqual(new Uint8Array(await header.arrayBuffer()), Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
     const metadata = await (await fetch(new URL('version.json', origin))).json();
-    assert.equal(metadata.format_version, 1);
     assert.equal(metadata.entry, `${stem}.js`);
     assert.match(metadata.wasm_bindgen_version, /^\d+\.\d+\.\d+/);
     assert.equal((await fetch(origin, {method: 'POST'})).status, 405);
@@ -237,7 +195,6 @@ try {
     VIRTUAL_DESKTOP_URL: notesUrl,
     CLI_FAILURE_URL: failureUrl,
     RAW_WASM_URL: rawWasmUrl,
-    SITE_URL: siteUrl,
     STATIC_SITE_ROOT: staticRoot,
   };
   for (const script of ['parallel.mjs', 'launcher.mjs']) {
@@ -273,10 +230,10 @@ try {
   const mixedUrl = await startServer(isolated, ['-p', '0', notesBundle, installable[1]], options);
   const catalog = async url => (await (await fetch(new URL('catalog.json', url))).json()).packages;
   const installedWithMount = await startServer(isolated, ['-p', '0', installable[0], ...mounts], options);
-  assert.deepEqual((await catalog(installedWithMount)).map(app => app.name).sort(), ['App Manager', 'Notes']);
+  assert.deepEqual((await catalog(installedWithMount)).map(app => app.app_id).sort(), ['org.idea2crate.app-manager', 'org.idea2crate.notes']);
   const appsWithMount = await catalog(installedWithMount);
-  const notesGuest = new URL(appsWithMount.find(app => app.name === 'Notes').url, installedWithMount);
-  const unrelatedGuest = new URL(appsWithMount.find(app => app.name === 'App Manager').url, installedWithMount);
+  const notesGuest = new URL(appsWithMount.find(app => app.app_id === 'org.idea2crate.notes').url, installedWithMount);
+  const unrelatedGuest = new URL(appsWithMount.find(app => app.app_id === 'org.idea2crate.app-manager').url, installedWithMount);
   await writeFile(draftFile, 'Edited after starting the installable app');
   assert.equal(await (await fetch(new URL('files/notes/draft.txt', notesGuest))).text(),
     'Edited after starting the installable app');
@@ -285,8 +242,8 @@ try {
   assert.equal(await readFile(join(overlaidSite, 'files/notes/draft.txt'), 'utf8'), 'Edited live draft');
 
   const explicit = await startServer(isolated, ['-p', '0', ...installable.slice(0, 2)], options);
-  assert.deepEqual((await catalog(explicit)).map(app => [app.name, app.preinstalled]),
-    [['App Manager', true], ['Notes', false], ['System Settings', false]]);
+  assert.deepEqual((await catalog(explicit)).map(app => [app.app_id, app.preinstalled]),
+    [['org.idea2crate.app-manager', true], ['org.idea2crate.notes', false], ['org.idea2crate.settings', false]]);
 
   for (const path of installable.slice(0, 2)) {
     await copyFile(path, join(defaultApps, basename(path)));
@@ -294,14 +251,13 @@ try {
   execFileSync(command, ['pack', notesWasm, '--app-id', 'dev.example.notes', '--name', 'Other Notes',
     '--app-version', '0.1.0', '-o', join(defaultApps, 'other-notes.i2app')]);
   const defaults = await startServer(isolated, ['--port=0', '--bind', '::'], options);
-  assert.deepEqual((await catalog(defaults)).map(app => [app.name, app.preinstalled]),
-    [['Other Notes', false], ['App Manager', true], ['Notes', true], ['System Settings', true]]);
+  assert.deepEqual((await catalog(defaults)).map(app => [app.app_id, app.preinstalled]),
+    [['dev.example.notes', false], ['org.idea2crate.app-manager', true], ['org.idea2crate.notes', true], ['org.idea2crate.settings', true]]);
   const installed = spawn(process.execPath,
     [workspaceTest, desktopUrl, ...installable.slice(0, 2), mixedUrl, defaults], {stdio: 'inherit'});
   const [desktopCode] = await once(installed, 'exit');
   assert.equal(desktopCode, 0, 'installable desktop browser test failed');
 } finally {
-  for (const {app} of servers) app.kill();
-  await Promise.all(servers.map(({closed}) => closed));
+  await closeServers();
   await rm(empty, {recursive: true, force: true});
 }

@@ -50,9 +50,10 @@ details[open] > summary, summary:hover { background: #273754; }
 .shortcut {
   min-width: 0; padding: 3px 5px 5px; border-radius: 9px; background: transparent;
   display: grid; align-content: start; gap: 3px; justify-items: center; text-align: center;
-  text-shadow: 0 1px 3px #102036; color: #f5f8ff; font-size: 12px; pointer-events: auto; overflow: hidden;
+  color: #f5f8ff; font-size: 12px; pointer-events: auto; overflow: hidden;
 }
 .shortcut:hover { background: #e1ecff22; }
+.shortcut > .tile, .shortcut-label { opacity: 0; }
 .tile {
   width: 37px; height: 37px; border-radius: 9px; display: grid; place-items: center;
   background: #2d486c; color: #eff5fd; font-size: 17px; font-weight: 650; text-shadow: none; overflow: hidden;
@@ -88,6 +89,21 @@ h1 { font-size: 19px; margin: 0 0 12px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .actions button { padding: 8px 12px; border-radius: 8px; background: var(--hover); }
 #install-confirm { background: var(--accent); color: var(--accent-ink); }
+#file-dialog { width: min(510px, calc(100% - 24px)); }
+.file-location { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+#file-up { padding: 5px 10px; border-radius: 6px; background: var(--hover); }
+#file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#file-entries, #file-name {
+  display: block; width: 100%; font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px;
+}
+#file-entries { max-height: 46vh; }
+#file-entries option { padding: 4px 6px; }
+#file-info { margin: 6px 0; font-size: 12px; }
+#file-info:empty { display: none; }
+#file-name-field:not([hidden]) { display: block; margin-top: 12px; }
+#file-name { margin-top: 4px; }
+#file-submit:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 @media (max-width: 620px) {
   header { padding: 4px; grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto; gap: 3px; }
   #icons { grid-auto-flow: row; grid-template: none; grid-template-columns: repeat(auto-fill, 82px); align-content: start; }

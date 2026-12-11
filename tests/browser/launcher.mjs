@@ -34,13 +34,10 @@ try {
     const metadata = await (await fetch('version.json')).json();
     return new URL(metadata.entry, document.baseURI).href;
   });
-  assert.equal((await app.control('MultilineTextInput', 'Note text').read()).value, 'First note');
-  await app.control('MultilineTextInput', 'Note text').fill('A reusable app');
-  await app.control('Button', 'Save').click();
-  await app.waitForSnapshot(state => state.controls.some(c => c.label === 'Saved'));
-  await app.control('MultilineTextInput', 'Note text').fill('Temporary');
-  await app.control('Button', 'Reopen saved').click();
-  assert.equal((await app.control('MultilineTextInput', 'Note text').read()).value, 'A reusable app');
+  assert.equal((await app.byKey('NoteText').read()).value, '');
+  assert.ok(!(await app.snapshot()).controls.some(control => control.key === 'Save'));
+  await app.byKey('NoteText').fill('A reusable app');
+  assert.equal((await app.byKey('NoteText').read()).value, 'A reusable app');
 
   // A duplicate startup must preserve the currently running app.
   const duplicate = await page.evaluate(async entry => {
@@ -48,11 +45,11 @@ try {
     catch (error) { return String(error); }
   }, entry);
   assert.match(duplicate, /already has a Virtual Desktop bridge/);
-  assert.equal((await app.control('MultilineTextInput', 'Note text').read()).value, 'A reusable app');
+  assert.equal((await app.byKey('NoteText').read()).value, 'A reusable app');
 
   // Browser history may retain a page; only a final pagehide unmounts it.
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
-  assert.equal((await app.control('MultilineTextInput', 'Note text').read()).value, 'A reusable app');
+  assert.equal((await app.byKey('NoteText').read()).value, 'A reusable app');
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide')));
   assert.equal(await page.evaluate(() => typeof window.idea2crateVirtualDesktop), 'undefined');
 
@@ -85,26 +82,23 @@ try {
   }, entry);
   await app.ready();
   await app.waitForSnapshot(state => state.controls.some(
-    control => control.role === 'MultilineTextInput' && control.label === 'Note text' && control.value === 'First note'));
-  await app.control('MultilineTextInput', 'Note text').fill('Restarted');
-  await app.control('Button', 'Save').click();
-  await app.waitForSnapshot(state => state.controls.some(c => c.label === 'Saved'));
+    control => control.role === 'MultilineTextInput' && control.key === 'NoteText' && control.value === ''));
+  await app.byKey('NoteText').fill('Restarted');
   await app.reset();
-  assert.equal((await app.control('MultilineTextInput', 'Note text').read()).value, 'First note');
+  assert.equal((await app.byKey('NoteText').read()).value, '');
 
   assert.deepEqual(errors, []);
 
-  await page.goto(new URL('?demo=notes', process.env.SITE_URL).href);
+  await page.goto(new URL('?demo=notes', process.env.VIRTUAL_DESKTOP_URL).href);
   const desktopApp = new VirtualDesktopPage(page);
   await desktopApp.ready();
   assert.equal(new URL(page.url()).searchParams.get('demo'), 'notes');
-  const title = await page.evaluate(() =>
-    document.querySelector('meta[name="application-name"]')?.content ?? document.title);
-  const windowBounds = async name => (await desktopApp.snapshot()).windows.find(window => window.title === name)?.bounds;
-  const initial = await windowBounds(title);
+  const firstWindow = await desktopApp.waitForSnapshot(state => state.windows.length > 0);
+  const {id: windowId, bounds: initial} = firstWindow.windows[0];
+  const windowBounds = async () => (await desktopApp.snapshot()).windows.find(window => window.id === windowId)?.bounds;
   assert.ok(initial, 'a normal AppCreator opens a real window on the desktop');
   assert.equal(await page.locator('section[aria-label="App window"]').count(), 0);
-  await desktopApp.control('MultilineTextInput', 'Note text', {window: title}).fill('In a desktop window');
+  await desktopApp.byKey('NoteText', {windowId}).fill('In a desktop window');
 
   const box = await desktopApp.surface().boundingBox();
   const [x, y] = [box.x + initial[0] + 75, box.y + initial[1] + 14];
@@ -113,12 +107,12 @@ try {
   await page.mouse.move(x + 55, y + 25, {steps: 6});
   await page.mouse.up();
   await desktopApp.settle();
-  const moved = await windowBounds(title);
+  const moved = await windowBounds();
   assert.ok(moved[0] > initial[0] && moved[1] > initial[1], JSON.stringify({initial, moved}));
 
-  assert.equal((await desktopApp.control('MultilineTextInput', 'Note text', {window: title}).read()).value, 'In a desktop window');
+  assert.equal((await desktopApp.byKey('NoteText', {windowId}).read()).value, 'In a desktop window');
   assert.deepEqual(errors, []);
-  console.log('PASS: the static app opens in a movable window and preserves state when moved');
+  console.log('PASS: the app opens in a movable desktop window and preserves state when moved');
 
   await page.route('**/*_bg.wasm', async route => {
     await page.setViewportSize({width: 1060, height: 760});
@@ -131,17 +125,16 @@ try {
   const surface = await directApp.surface().boundingBox();
   assert.deepEqual((await directApp.snapshot()).bounds.slice(2), [surface.width, surface.height],
     'the first frame uses the latest viewport size');
-  await page.getByRole('navigation', {name: 'Dock'}).getByRole('button', {name: 'notes.v1 in Dock'}).waitFor();
-  assert.equal((await directApp.control('MultilineTextInput', 'Note text').read()).value, 'First note');
-  await directApp.control('MultilineTextInput', 'Note text').fill('Browser-only draft');
-  await directApp.control('Button', 'Save').click();
-  await directApp.waitForSnapshot(state => state.controls.some(c => c.label === 'Saved'));
+  await page.locator('#dock button[data-app-id="@0"]').waitFor();
+  assert.equal((await directApp.byKey('NoteText').read()).value, '');
+  await directApp.byKey('NoteText').fill('Browser-only draft');
   const isolatedPage = await browser.newPage();
   try {
     await isolatedPage.goto(rawWasm);
     const isolated = new VirtualDesktopPage(isolatedPage);
     await isolated.ready();
-    assert.equal((await isolated.control('MultilineTextInput', 'Note text').read()).value, 'First note');
+    await isolated.waitForSnapshot(state => state.controls.some(control =>
+      control.role === 'MultilineTextInput' && control.value === ''));
   } finally {
     await isolatedPage.close();
   }
@@ -169,15 +162,13 @@ try {
   const published = new VirtualDesktopPage(page);
   await page.goto(`${staticOrigin}${prefix}raw/`);
   await published.ready();
-  assert.equal((await published.control('MultilineTextInput', 'Note text').read()).value, 'First note');
-  assert.equal(await page.locator('meta[name="application-name"]').getAttribute('content'),
-    'Notes & tools');
-  const notice = page.getByRole('link', {name: 'Demo notice'});
-  assert.equal(await notice.getAttribute('href'), './draft.txt');
+  assert.equal((await published.byKey('NoteText').read()).value, '');
+  const notice = page.locator('#app-links a[href="./links/draft.txt"]');
+  assert.equal(await notice.getAttribute('href'), './links/draft.txt');
   assert.equal(await notice.evaluate(async link => (await fetch(link.href)).text()), 'Edited live draft');
-  await published.control('MultilineTextInput', 'Note text').fill('Temporary');
+  await published.byKey('NoteText').fill('Temporary');
   await published.reset();
-  assert.equal((await published.control('MultilineTextInput', 'Note text').read()).value, 'First note');
+  assert.equal((await published.byKey('NoteText').read()).value, '');
   await modulePage.goto(`${staticOrigin}${prefix}modules/`);
   await assert.rejects(failedApp.ready(), /Virtual Desktop startup failed:.*fixture constructor failed/);
   // Retrying a failed constructor must not see a stale bridge or runner.

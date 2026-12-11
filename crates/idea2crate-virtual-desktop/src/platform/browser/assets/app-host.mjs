@@ -1,7 +1,9 @@
 // Own an application's canvas, input and Worker in the desktop document.
 import {bindInput} from './app-input.mjs';
 import {answerWorkspace, startThreads} from './i2app-threads.mjs';
+import {compileWasm} from './launch.mjs';
 
+const modules = new WeakMap();
 const waitCursorDelay = 1000;
 const probeInterval = 150;
 const cursors = {
@@ -13,7 +15,7 @@ const cursors = {
   ZoomIn: 'zoom-in', ZoomOut: 'zoom-out', Copy: 'copy', Alias: 'alias', Help: 'help',
 };
 
-export function startApp(canvas, address, receive, {observe, generation, reset, workspace, clipboard}) {
+export function startApp(canvas, address, app, receive, {observe, generation, reset, workspace, clipboard}) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
   canvas.tabIndex = 0;
@@ -114,25 +116,27 @@ export function startApp(canvas, address, receive, {observe, generation, reset, 
   }
   const resize = new ResizeObserver(() => send({type: 'resize', size: size()}));
   async function boot() {
-    const response = await fetch(new URL('version.json', address), {signal});
-    if (!response.ok) throw Error(`Could not load application metadata (HTTP ${response.status})`);
-    const {entry, runtime = 'web'} = await response.json();
-    if (runtime !== 'web' || typeof entry !== 'string' || !entry.endsWith('.js')) {
-      throw Error('The virtual desktop requires a WebAssembly app with a JavaScript entry');
-    }
     signal.throwIfAborted();
-    const bindingsUrl = new URL(encodeURIComponent(entry), address).href;
-    const wasmUrl = bindingsUrl.replace(/\.js$/, '_bg.wasm');
+    const bindingsUrl = new URL(encodeURIComponent(app.entry), address).href;
     const offscreen = canvas.transferControlToOffscreen();
     worker = new Worker(new URL('app-worker.mjs', address), {type: 'module'});
     worker.addEventListener('message', received, {signal});
     worker.addEventListener('error', event => fail(event.message), {signal});
     worker.addEventListener('messageerror', () => fail('Could not receive a Worker message'), {signal});
-    send({type: 'start', canvas: offscreen, bindingsUrl, wasmUrl, title: canvas.title,
+    if (!modules.has(app)) {
+      // Keep the compiled code even if the browser does not cache the response.
+      modules.set(app, compileWasm(bindingsUrl.replace(/\.js$/, '_bg.wasm')).catch(error => {
+        modules.delete(app);
+        throw error;
+      }));
+    }
+    const wasmModule = await modules.get(app);
+    signal.throwIfAborted();
+    send({type: 'start', canvas: offscreen, bindingsUrl, wasmModule, title: canvas.title,
       size: size(), generation, observe}, [offscreen]);
     resize.observe(canvas);
   }
-  boot().catch(error => fail(error.message));
+  Promise.resolve().then(boot).catch(error => fail(error.message));
   return {
     send(data, transfer) {
       if (data.type === 'show' || data.type === 'focus') input.focus();

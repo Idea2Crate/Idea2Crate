@@ -103,6 +103,7 @@ struct Window {
 #[derive(Default)]
 struct Output {
     drawing_child: bool,
+    root_title: Option<String>,
     pending: BTreeMap<ViewportId, ViewportOutput>,
     children: Vec<ChildOutput>,
     pointer: Option<PointerSnapshot>,
@@ -649,6 +650,7 @@ impl egui::plugin::Plugin for Output {
                     match command {
                         ViewportCommand::Focus => self.focus_request = Some(FocusRequest::Root),
                         ViewportCommand::RequestPaste => self.root_paste = true,
+                        ViewportCommand::Title(title) => self.root_title = Some(title.clone()),
                         _ => return true,
                     }
                     ctx.request_repaint();
@@ -712,6 +714,11 @@ impl egui::plugin::Plugin for Output {
 pub(crate) fn drawing_child(ctx: &Context) -> bool {
     ctx.with_plugin::<Output, _>(|plugin| plugin.drawing_child)
         .unwrap_or(false)
+}
+
+pub(super) fn take_root_title(ctx: &Context) -> Option<String> {
+    ctx.with_plugin::<Output, _>(|plugin| plugin.root_title.take())
+        .flatten()
 }
 
 pub(crate) fn pointer(ctx: &Context) -> Option<PointerSnapshot> {
