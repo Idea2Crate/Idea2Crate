@@ -227,10 +227,15 @@ try {
   const manager = await open(appIds.manager);
   await manager.waitForSnapshot(state => state.controls
     .some(control => control.key === appIds.settings));
-  await manager.byKey(appIds.manager).click();
+  async function selectApp(id) {
+    await manager.byKey(id).click();
+    await manager.waitForSnapshot((state, id) =>
+      state.controls.some(control => control.key === id && control.checked), id);
+  }
+  await selectApp(appIds.manager);
   assert.ok((await manager.byKey('Uninstall').read()).disabled);
   for (const id of [appIds.settings, appIds.devNotes]) {
-    await manager.byKey(id).click();
+    await selectApp(id);
     page.once('dialog', dialog => dialog.accept());
     await manager.byKey('Uninstall').click();
     await dock.locator(`button[data-app-id="${id}"]`).waitFor({state: 'detached'});

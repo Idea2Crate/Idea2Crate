@@ -259,8 +259,10 @@ impl eframe::App for Manager {
                                                         .selected(selected),
                                                 ),
                                             );
-                                            if response.clicked() {
+                                            if response.clicked() && !selected {
                                                 self.selected = Some(id.to_owned());
+                                                // The action bar was drawn before the list.
+                                                ui.ctx().request_repaint();
                                             }
                                             if response.double_clicked() && !state.busy {
                                                 action = Some(Action::Launch(id.to_owned()));
