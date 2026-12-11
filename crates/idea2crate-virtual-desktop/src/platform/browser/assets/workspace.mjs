@@ -811,6 +811,11 @@ function showContextMenu(event) {
 
 desktop.addEventListener('contextmenu', showContextMenu);
 document.querySelector('header').addEventListener('contextmenu', showContextMenu);
+// The right button can still be down when contextmenu fires. Only a new
+// press outside the menu should dismiss it, never the opening button's release.
+document.addEventListener('pointerdown', event => {
+  if (!contextMenu.contains(event.target)) contextMenu.hidePopover();
+}, true);
 contextMenu.addEventListener('toggle', () => {
   if (!contextMenu.matches(':popover-open')) contextMenu.replaceChildren();
 });
@@ -818,6 +823,10 @@ contextMenu.addEventListener('click', event => {
   if (event.target.closest('button:enabled')) contextMenu.hidePopover();
 }, true);
 contextMenu.addEventListener('keydown', event => {
+  if (event.key === 'Escape' || event.key === 'Tab') {
+    contextMenu.hidePopover();
+    return;
+  }
   const buttons = [...contextMenu.querySelectorAll('button:enabled')];
   const index = buttons.indexOf(document.activeElement);
   const next = {ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: -1}[event.key];
