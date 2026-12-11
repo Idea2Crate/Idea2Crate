@@ -11,7 +11,7 @@ use bindings::{read_bindings, read_wasm_bindings};
 use idea2crate_virtual_desktop::DESKTOP_API_VERSION;
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     ffi::OsStr,
     fs::{self, File},
     io::{self, Read, Seek},
@@ -19,14 +19,12 @@ use std::{
 };
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
-const FORMAT_VERSION: u32 = 1;
+pub(super) const FORMAT_VERSION: u32 = 2;
 pub(super) const EXTENSION: &str = "i2app";
-pub(super) const INSTALLABLE_FORMAT: u32 = 2;
 pub const MAX_INSTALL_BYTES: u64 = 96 * 1024 * 1024;
 pub(super) const MANIFEST: &str = "version.json";
 // WebAssembly core binary magic and version, separate from the package format version.
 const WASM_HEADER: &[u8; 8] = b"\0asm\x01\0\0\0";
-pub const SITE_INDEX: &str = "site/index.html";
 const THREAD_MODULE: &str = "i2app-threads.mjs";
 
 #[derive(Deserialize, Serialize)]
@@ -38,8 +36,6 @@ pub(super) struct Version {
     app_version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     wasm_bindgen_version: Option<String>,
-    #[serde(default, skip_serializing_if = "Runtime::is_web")]
-    pub(super) runtime: Runtime,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     application: Option<Application>,
 }
@@ -55,73 +51,26 @@ pub struct Application {
     pub desktop_settings: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct InstallInfo {
     #[serde(flatten)]
     pub application: Application,
     pub app_version: String,
 }
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Runtime {
-    #[default]
-    Web,
-    Emscripten,
-}
-
-impl Runtime {
-    pub fn is_web(&self) -> bool {
-        matches!(self, Self::Web)
-    }
-
-    fn wasm_name(self, stem: &str) -> String {
-        match self {
-            Self::Web => format!("{stem}_bg.wasm"),
-            Self::Emscripten => format!("{stem}.wasm"),
-        }
-    }
-
-    fn preloaded_data(self, stem: &str) -> Option<String> {
-        matches!(self, Self::Emscripten).then(|| format!("{stem}.data"))
-    }
-}
-
 #[derive(Clone)]
 pub struct Bundle {
     pub entry: String,
     pub assets: Assets,
-    pub runtime: Runtime,
+    pub install: Option<InstallInfo>,
 }
 
 impl Bundle {
-    pub(super) fn thread_runtime_paths(&self) -> BTreeSet<String> {
-        let mut paths = BTreeSet::new();
-        if !self.runtime.is_web() {
-            return paths;
-        }
-        // The runtime is host-provided. Find binding directories from the index
-        // without reading scripts or entry bodies during server startup.
-        for name in self.assets.keys() {
-            let Some(stem) = name.strip_suffix(".js") else {
-                continue;
-            };
-            if !self.assets.contains_key(&format!("{stem}_bg.wasm")) {
-                continue;
-            }
-            let path = name.rsplit_once('/').map_or_else(
-                || THREAD_MODULE.to_owned(),
-                |(parent, _)| format!("{parent}/{THREAD_MODULE}"),
-            );
-            paths.insert(path);
-        }
-        paths
-    }
-
-    pub(super) fn application(&self) -> Option<Application> {
-        serde_json::from_slice::<Version>(&self.assets.get(MANIFEST)?.contents().ok()?)
-            .ok()?
-            .application
+    pub(super) fn thread_runtime_path(&self) -> String {
+        self.entry.rsplit_once('/').map_or_else(
+            || THREAD_MODULE.to_owned(),
+            |(parent, _)| format!("{parent}/{THREAD_MODULE}"),
+        )
     }
 
     fn with_version(
@@ -131,21 +80,18 @@ impl Bundle {
         application: Option<Application>,
     ) -> Result<Self> {
         let version = Version {
-            format_version: if application.is_some() {
-                INSTALLABLE_FORMAT
-            } else {
-                FORMAT_VERSION
-            },
+            format_version: FORMAT_VERSION,
             entry: self.entry.clone(),
             packer_version: env!("CARGO_PKG_VERSION").to_owned(),
             app_version,
             wasm_bindgen_version,
-            runtime: self.runtime,
             application,
         };
-        if version.application.is_some() {
-            install_info(&version, &self.assets)?;
-        }
+        self.install = version
+            .application
+            .is_some()
+            .then(|| install_info(&version, &self.assets))
+            .transpose()?;
         self.assets
             .insert(MANIFEST.into(), serde_json::to_vec_pretty(&version)?.into());
         Ok(self)
@@ -153,33 +99,14 @@ impl Bundle {
 }
 
 pub fn pack(options: PackOptions) -> Result<()> {
-    let output_path = match options.output {
-        Some(path) => path,
-        None if options.site => return Err("pack --site requires --output <app.i2app>".into()),
-        None => options.source.with_extension(EXTENSION),
-    };
+    let output_path = options
+        .output
+        .unwrap_or_else(|| options.source.with_extension(EXTENSION));
     if output_path.extension() != Some(OsStr::new(EXTENSION)) {
         return Err("output path must end in .i2app".into());
     }
-    let (mut bundle, wasm_bindgen_version) = if options.site {
-        (
-            read_site(&options.source)?,
-            options.bindings.wasm_bindgen_version,
-        )
-    } else {
-        match options.source.extension().and_then(OsStr::to_str) {
-            Some("wasm") => {
-                let (bundle, version) =
-                    read_wasm_bindings(&options.source, &options.bindings, false)?;
-                (bundle, Some(version))
-            }
-            Some("js") => (
-                read_bindings(&options.source, read_asset)?,
-                options.bindings.wasm_bindgen_version,
-            ),
-            _ => return Err("expected .wasm, .js, or --site with a built site directory".into()),
-        }
-    };
+    let (mut bundle, wasm_bindgen_version) =
+        load_bindings(&options.source, &options.bindings, false, read_asset)?;
     let application = if let Some(app_id) = options.app_id {
         let application = Application {
             app_id,
@@ -197,9 +124,6 @@ pub fn pack(options: PackOptions) -> Result<()> {
     } else {
         None
     };
-    for path in bundle.thread_runtime_paths() {
-        bundle.assets.remove(&path);
-    }
     let mut bundle = bundle.with_version(options.app_version, wasm_bindgen_version, application)?;
     mounts::copy(&mut bundle.assets, &options.copy.files)?;
 
@@ -216,122 +140,83 @@ pub fn pack(options: PackOptions) -> Result<()> {
         io::copy(&mut asset.reader(), &mut archive)?;
     }
     archive.finish()?;
+    if bundle.install.is_some() && output.as_file().metadata()?.len() > MAX_INSTALL_BYTES {
+        return Err("bundle exceeds the desktop install limit".into());
+    }
     output
         .persist(&output_path)
         .map_err(|error| format!("could not write {}: {error}", output_path.display()))?;
     Ok(())
 }
 
-pub fn read_site(source: &Path) -> Result<Bundle> {
-    let mut assets = BTreeMap::new();
-    collect_files(source, "site", is_site_asset, read_asset, &mut assets)?;
-    if !assets.contains_key(SITE_INDEX) {
-        return Err("site directory must contain index.html".into());
-    }
-    Ok(Bundle {
-        entry: SITE_INDEX.to_owned(),
-        assets,
-        runtime: Runtime::Web,
-    })
-}
-
-pub fn open(path: &Path, bindings: &BindingOptions, strip_names: bool) -> Result<Bundle> {
+fn load_bindings(
+    path: &Path,
+    bindings: &BindingOptions,
+    strip_names: bool,
+    load: fn(&Path) -> Result<Asset>,
+) -> Result<(Bundle, Option<String>)> {
     match path.extension().and_then(OsStr::to_str) {
         Some("wasm") => {
             let (bundle, version) = read_wasm_bindings(path, bindings, strip_names)?;
-            bundle.with_version(None, Some(version), None)
+            Ok((bundle, Some(version)))
         }
-        Some("js") => read_bindings(path, read_asset)?.with_version(
-            None,
+        Some("js") => Ok((
+            read_bindings(path, load)?,
             bindings.wasm_bindgen_version.clone(),
-            None,
-        ),
-        _ => read_bundle(path),
+        )),
+        _ => Err("expected .wasm or .js with wasm-bindgen web bindings".into()),
     }
 }
 
-fn read_bundle(path: &Path) -> Result<Bundle> {
-    Ok(read_archive(&Asset::file(File::open(path)?)?, false)?.0)
+pub fn open(path: &Path, bindings: &BindingOptions, on_demand: bool) -> Result<Bundle> {
+    if path.extension() == Some(OsStr::new(EXTENSION)) {
+        return read_archive(path, on_demand);
+    }
+    let load = if on_demand { open_asset } else { read_asset };
+    let (bundle, version) = load_bindings(path, bindings, !on_demand, load)?;
+    bundle.with_version(None, version, None)
 }
 
-pub fn open_for_serve(path: &Path, bindings: &BindingOptions) -> Result<Bundle> {
-    match path.extension().and_then(OsStr::to_str) {
-        Some("wasm") => open(path, bindings, false),
-        Some("js") => read_bindings(path, open_asset)?.with_version(
-            None,
-            bindings.wasm_bindgen_version.clone(),
-            None,
-        ),
-        _ => Ok(read_archive(&Asset::file(File::open(path)?)?, true)?.0),
+pub fn open_catalog(path: &Path) -> Result<Bundle> {
+    let bundle = read_archive(path, true)?;
+    if bundle.install.is_none() {
+        return Err(
+            "repackage this app with --app-id, --name, and --app-version to install it".into(),
+        );
     }
-}
-
-pub fn open_catalog(path: &Path) -> Result<(Asset, Bundle, InstallInfo)> {
-    let archive = Asset::file(File::open(path)?)?;
-    if archive.len() > MAX_INSTALL_BYTES {
-        return Err("bundle exceeds the desktop install limit".into());
-    }
-    let (bundle, install) = read_archive(&archive, true)?;
-    let info = install
-        .ok_or("repackage this app with --app-id, --name, and --app-version to install it")?;
-    Ok((archive, bundle, info))
-}
-
-pub fn is_installable(path: &Path) -> Result<bool> {
-    if path.extension() != Some(OsStr::new(EXTENSION)) {
-        return Ok(false);
-    }
-    let mut archive = ZipArchive::new(File::open(path)?)?;
-    Ok(read_version(&mut archive)?.format_version == INSTALLABLE_FORMAT)
+    Ok(bundle)
 }
 
 fn read_version(source: &mut ZipArchive<impl Read + Seek>) -> Result<Version> {
     let manifest = source
         .by_name(MANIFEST)
         .map_err(|error| format!("could not read {MANIFEST}: {error}"))?;
-    let invalid_manifest = |error| format!("invalid {MANIFEST}: {error}");
-    let metadata: serde_json::Value =
-        serde_json::from_reader(manifest).map_err(invalid_manifest)?;
-    let format_version = metadata["format_version"]
-        .as_u64()
-        .ok_or("version.json must contain an integer format_version")?;
-    if ![FORMAT_VERSION, INSTALLABLE_FORMAT]
-        .map(u64::from)
-        .contains(&format_version)
-    {
+    let metadata: Version = serde_json::from_reader(manifest)
+        .map_err(|error| format!("invalid {MANIFEST}: {error}"))?;
+    let format_version = metadata.format_version;
+    if format_version != FORMAT_VERSION {
         return Err(format!(
-            "unsupported bundle format {format_version}; supported formats are {FORMAT_VERSION} and {INSTALLABLE_FORMAT}"
+            "unsupported bundle format {format_version}; repack the application with this version of i2app"
         )
         .into());
-    }
-    let metadata: Version = serde_json::from_value(metadata).map_err(invalid_manifest)?;
-    if metadata.format_version == FORMAT_VERSION && metadata.application.is_some() {
-        return Err("application metadata requires format 2".into());
     }
     Ok(metadata)
 }
 
-fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<InstallInfo>)> {
+fn read_archive(path: &Path, on_demand: bool) -> Result<Bundle> {
+    let source = Asset::file(File::open(path)?)?;
     let mut archive = ZipArchive::new(source.reader())?;
     let metadata = read_version(&mut archive)?;
-    let runtime = metadata.runtime;
-    let entry = metadata.entry.clone();
-    let bindings = if entry == SITE_INDEX {
-        if !runtime.is_web() {
-            return Err("Emscripten bundle entry must name a root-level JS file".into());
-        }
-        None
-    } else {
-        let stem = entry
-            .strip_suffix(".js")
-            .filter(|stem| !stem.is_empty() && !stem.contains(['/', '\\']))
-            .ok_or("version.json entry must name a root-level JS file or site/index.html")?;
-        Some((
-            runtime.wasm_name(stem),
-            format!("{stem}_bg.js"),
-            runtime.preloaded_data(stem),
-        ))
-    };
+    if metadata.application.is_some() && source.len() > MAX_INSTALL_BYTES {
+        return Err("bundle exceeds the desktop install limit".into());
+    }
+    let stem = metadata
+        .entry
+        .strip_suffix(".js")
+        .filter(|stem| !stem.is_empty() && !stem.contains(['/', '\\']))
+        .ok_or("version.json entry must name a root-level JS file")?;
+    let wasm = format!("{stem}_bg.wasm");
+    let glue = format!("{stem}_bg.js");
     let mut assets = BTreeMap::new();
     for index in 0..archive.len() {
         let mut file = archive.by_index(index)?;
@@ -344,23 +229,10 @@ fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<Insta
                 .as_ref()
                 .and_then(|app| app.icon.as_deref())
                 == Some(name.as_str())
-            || match &bindings {
-                Some((wasm, glue, data)) => {
-                    name == entry
-                        || &name == wasm
-                        || &name == glue
-                        || (runtime.is_web() && name == THREAD_MODULE)
-                        || data.as_deref() == Some(name.as_str())
-                        || (name.starts_with("snippets/") && is_js(Path::new(&name)))
-                }
-                None => name.strip_prefix("site/").is_some_and(|name| {
-                    !name.contains('\\')
-                        && name
-                            .split('/')
-                            .all(|part| !part.is_empty() && !part.starts_with('.'))
-                        && is_site_asset(Path::new(name))
-                }),
-            };
+            || name == metadata.entry
+            || name == wasm
+            || name == glue
+            || (name.starts_with("snippets/") && is_js(Path::new(&name)));
         if !valid
             || file.enclosed_name().is_none()
             || !file.is_file()
@@ -383,35 +255,21 @@ fn read_archive(source: &Asset, on_demand: bool) -> Result<(Bundle, Option<Insta
             return Err(format!("duplicate bundle entry {name:?}").into());
         }
     }
-    if !assets.contains_key(&entry) {
-        return Err(format!("bundle is missing {entry}").into());
+    for name in [&metadata.entry, &wasm] {
+        if !assets.contains_key(name) {
+            return Err(format!("bundle is missing {name}").into());
+        }
     }
-    if let Some((wasm, _, _)) = bindings
-        && !assets.contains_key(&wasm)
-    {
-        return Err(format!("bundle is missing {wasm}").into());
-    }
-    let install = (metadata.format_version == INSTALLABLE_FORMAT)
+    let install = metadata
+        .application
+        .is_some()
         .then(|| install_info(&metadata, &assets))
         .transpose()?;
-    Ok((
-        Bundle {
-            entry,
-            assets,
-            runtime,
-        },
+    Ok(Bundle {
+        entry: metadata.entry,
+        assets,
         install,
-    ))
-}
-
-pub fn inspect_install(source: &Asset) -> Result<(Bundle, InstallInfo)> {
-    if source.len() > MAX_INSTALL_BYTES {
-        return Err("bundle exceeds the desktop install limit".into());
-    }
-    let (bundle, install) = read_archive(source, false)?;
-    let info = install
-        .ok_or("repackage this app with --app-id, --name, and --app-version to install it")?;
-    Ok((bundle, info))
+    })
 }
 
 fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {
@@ -442,11 +300,15 @@ fn install_info(version: &Version, assets: &Assets) -> Result<InstallInfo> {
     {
         return Err("invalid app_version".into());
     }
-    if version.entry == SITE_INDEX {
-        return Err("desktop installation requires a generated application .js entry".into());
-    }
     let parse = |api: &str| -> Option<(u32, u32)> {
         let (major, minor) = api.split_once('.')?;
+        if !major
+            .bytes()
+            .chain(minor.bytes())
+            .all(|byte| byte.is_ascii_digit())
+        {
+            return None;
+        }
         Some((major.parse().ok()?, minor.parse().ok()?))
     };
     let (major, minor) =
@@ -508,10 +370,9 @@ fn validate_wasm_header(path: &Path, asset: &Asset) -> Result<()> {
     Ok(())
 }
 
-fn collect_files(
+fn collect_snippets(
     path: &Path,
     prefix: &str,
-    accept: fn(&Path) -> bool,
     load: fn(&Path) -> Result<Asset>,
     assets: &mut Assets,
 ) -> Result<()> {
@@ -522,7 +383,7 @@ fn collect_files(
         let entry = entry?;
         let kind = entry.file_type()?;
         let path = entry.path();
-        if kind.is_dir() || (kind.is_file() && accept(&path)) {
+        if kind.is_dir() || (kind.is_file() && is_js(&path)) {
             let name = entry.file_name();
             let name = name
                 .to_str()
@@ -533,7 +394,7 @@ fn collect_files(
             }
             let name = format!("{prefix}/{name}");
             if kind.is_dir() {
-                collect_files(&path, &name, accept, load, assets)?;
+                collect_snippets(&path, &name, load, assets)?;
             } else {
                 assets.insert(name, load(&path)?);
             }

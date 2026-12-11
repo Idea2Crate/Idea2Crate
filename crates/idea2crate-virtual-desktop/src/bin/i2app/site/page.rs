@@ -1,11 +1,4 @@
-use crate::{
-    Result,
-    asset::Assets,
-    embedded,
-    mounts::validate_path,
-    package::{self, SITE_INDEX},
-    site::URL_COMPONENT,
-};
+use crate::{Result, asset::Assets, embedded, mounts::validate_path, package, site::URL_COMPONENT};
 use percent_encoding::utf8_percent_encode;
 use std::path::Path;
 
@@ -14,6 +7,7 @@ pub fn render_export(
     bindings: &str,
     download: Option<&str>,
     links: &[String],
+    service_worker: bool,
     assets: &mut Assets,
 ) -> Result<String> {
     if name.trim().is_empty() {
@@ -27,9 +21,8 @@ pub fn render_export(
         .ok_or("bindings must name the generated .js file")?;
     let wasm = asset_url(&format!("{stem}_bg.wasm"), assets)?;
     let bindings = asset_url(bindings, assets)?;
-    let download = download.map_or_else(String::new, |url| {
-        anchor(Some("download"), &format!("Download {name}"), None, url)
-    });
+    let download =
+        download.map_or_else(String::new, |url| anchor(Some("download"), name, None, url));
     let name = escape(name);
     let mut link_html = String::new();
     for [label, target] in links.as_chunks::<2>().0 {
@@ -49,12 +42,13 @@ pub fn render_export(
                 .filter(|name| !name.starts_with('.') && package::is_site_asset(path))
                 .ok_or("--link requires an HTTPS URL or a supported public file")?;
             validate_path(file)?;
-            let entry = format!("site/{file}");
-            if entry == SITE_INDEX || assets.contains_key(&entry) {
+            let entry = format!("links/{file}");
+            if assets.contains_key(&entry) {
                 return Err(format!("duplicate site entry {entry:?}").into());
             }
+            let href = format!("./links/{}", utf8_percent_encode(file, URL_COMPONENT));
             assets.insert(entry, package::read_asset(path)?);
-            asset_url(file, assets)?
+            href
         };
         link_html.push_str(&anchor(None, label, label_zh, &href));
     }
@@ -69,6 +63,12 @@ pub fn render_export(
             "APP_WASM" => &wasm,
             "APP_DOWNLOAD" => &download,
             "APP_LINKS" => &link_html,
+            "APP_ICON" if assets.contains_key("icon.png") => {
+                r#"<link rel="icon" href="./icon.png">"#
+            }
+            "APP_ICON" => "",
+            "APP_ISOLATION" if service_worker => " data-isolation",
+            "APP_ISOLATION" => "",
             _ => unreachable!("unknown site template marker: {key}"),
         });
         rest = remaining;
@@ -93,7 +93,7 @@ fn asset_url(path: &str, assets: &Assets) -> Result<String> {
     if path
         .split('/')
         .any(|part| part.is_empty() || part == "." || part == "..")
-        || !assets.contains_key(&format!("site/{path}"))
+        || !assets.contains_key(path)
     {
         return Err(format!("site asset is missing or invalid: {path:?}").into());
     }
@@ -105,7 +105,7 @@ fn asset_url(path: &str, assets: &Assets) -> Result<String> {
     Ok(format!("./{encoded}"))
 }
 
-pub(super) fn escape(value: &str) -> String {
+fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")

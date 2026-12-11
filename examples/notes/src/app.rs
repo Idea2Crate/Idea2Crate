@@ -1,18 +1,17 @@
-//! A text editor using the same egui picker and file operations on every host.
+//! A text editor using the same file selection and I/O interface on every host.
 use eframe::egui;
 use idea2crate_file_dialog::{FileDialog, FileJob, Mode, Selection};
+use idea2crate_ui::Text;
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, Write},
+    io::Write,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
 };
-
-const DRAFT: &str = "notes/draft.txt";
 
 pub struct Notes {
     document: Document,
@@ -24,15 +23,14 @@ pub struct Notes {
 #[derive(Default)]
 struct Document {
     text: String,
-    saved: Option<String>,
     path: Option<PathBuf>,
     dialog: Option<(Mode, FileDialog)>,
     replace: Option<PathBuf>,
     confirm_close: bool,
     closed: bool,
     edited: bool,
-    status: String,
-    pending: Option<FileJob<io::Result<Completed>>>,
+    status: Option<Status>,
+    pending: Option<FileJob<Completed>>,
 }
 
 enum Completed {
@@ -40,24 +38,28 @@ enum Completed {
     Saved(PathBuf),
 }
 
+enum Status {
+    Text(Text),
+    Error(std::io::Error),
+}
+
 impl Notes {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        Self {
-            document: Document {
-                text: "First note".into(),
-                path: Path::new(DRAFT).is_file().then(|| PathBuf::from(DRAFT)),
-                ..Default::default()
-            },
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let notes = Self {
+            document: Document::default(),
             windows: BTreeMap::new(),
             next_window: 0,
             new_windows: Arc::default(),
-        }
+        };
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Title(notes.document.title()));
+        notes
     }
 
-    fn add_window(&mut self, document: Document) {
+    fn add_window(&mut self, document: impl FnOnce(egui::ViewportId) -> Document) {
         self.next_window += 1;
         let id = egui::ViewportId::from_hash_of(("notes-document", self.next_window));
-        self.windows.insert(id, Arc::new(Mutex::new(document)));
+        self.windows.insert(id, Arc::new(Mutex::new(document(id))));
     }
 
     fn open_document(&mut self, ctx: &egui::Context, path: PathBuf) {
@@ -70,75 +72,70 @@ impl Notes {
         {
             ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
         } else if self.document.path.is_none()
-            && self.document.saved.is_none()
             && !self.document.edited
             && self.document.pending.is_none()
             && self.document.dialog.is_none()
         {
-            self.document.open(path);
+            self.document.open(ctx, egui::ViewportId::ROOT, path);
         } else {
-            let mut document = Document::default();
-            document.open(path);
-            self.add_window(document);
+            self.add_window(|id| {
+                let mut document = Document::default();
+                document.open(ctx, id, path);
+                document
+            });
         }
     }
 }
 
 impl Document {
-    fn choose(&mut self, mode: Mode) {
+    fn choose(&mut self, ctx: &egui::Context, mode: Mode) {
         let directory = self
             .path
             .as_deref()
             .and_then(Path::parent)
             .filter(|path| !path.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        self.dialog = Some((mode, FileDialog::new(mode, directory)));
+        self.dialog = Some((mode, FileDialog::new(ctx, mode, directory)));
     }
 
-    fn open(&mut self, path: PathBuf) {
-        self.pending = Some(FileJob::start(move || {
+    fn open(&mut self, ctx: &egui::Context, viewport: egui::ViewportId, path: PathBuf) {
+        self.pending = Some(FileJob::start(ctx, viewport, move || {
             let text = fs::read_to_string(&path)?;
             Ok(Completed::Opened(path, text))
         }));
     }
 
-    fn complete(&mut self, ctx: &egui::Context) {
-        match FileJob::poll(&mut self.pending, ctx) {
-            Ok(Some(Ok(Completed::Opened(path, text)))) => {
+    fn complete(&mut self) {
+        match FileJob::take_result(&mut self.pending) {
+            Ok(Some(Completed::Opened(path, text))) => {
                 self.text = text;
                 self.path = Some(path);
                 self.edited = false;
-                self.status = "Opened".into();
+                self.status = Some(Status::Text(Text::Opened));
             }
-            Ok(Some(Ok(Completed::Saved(path)))) => {
+            Ok(Some(Completed::Saved(path))) => {
                 self.path = Some(path);
                 self.edited = false;
-                self.status = "Saved".into();
+                self.status = Some(Status::Text(Text::Saved));
             }
-            Ok(Some(Err(error))) | Err(error) => {
-                self.status = format!("File operation failed: {error}")
-            }
+            Err(error) => self.status = Some(Status::Error(error)),
             Ok(None) => {}
         }
     }
 
-    fn save(&mut self) {
+    fn save(&mut self, ctx: &egui::Context) {
         if let Some(path) = self.path.clone() {
             let text = self.text.clone();
-            self.pending = Some(FileJob::start(move || {
+            self.pending = Some(FileJob::start(ctx, ctx.viewport_id(), move || {
                 fs::write(&path, text)?;
                 Ok(Completed::Saved(path))
             }));
-        } else {
-            self.saved = Some(self.text.clone());
-            self.status = "Saved".into();
-            self.edited = false;
         }
     }
 
-    fn save_as(&mut self, path: PathBuf) {
+    fn save_as(&mut self, ctx: &egui::Context, path: PathBuf) {
         let text = self.text.clone();
-        self.pending = Some(FileJob::start(move || {
+        self.pending = Some(FileJob::start(ctx, ctx.viewport_id(), move || {
             fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -151,8 +148,12 @@ impl Document {
     fn title(&self) -> String {
         let name = self.path.as_deref().and_then(Path::file_name);
         format!(
-            "{} — Notes",
-            name.map_or_else(|| "Untitled".into(), |name| name.to_string_lossy())
+            "{} — {}",
+            name.map_or_else(
+                || Text::Untitled.get().into(),
+                |name| name.to_string_lossy()
+            ),
+            Text::Notes.get()
         )
     }
 }
@@ -168,10 +169,10 @@ impl eframe::App for Notes {
         }
         let requested = self.new_windows.swap(0, Ordering::Relaxed);
         for _ in 0..requested {
-            self.add_window(Document::default());
+            self.add_window(|_| Document::default());
         }
         if self.document.show(ui) {
-            self.add_window(Document::default());
+            self.add_window(|_| Document::default());
         }
         for (&id, document) in &self.windows {
             let title = document.lock().unwrap().title();
@@ -196,7 +197,7 @@ impl eframe::App for Notes {
                     }
                 }
                 if class == egui::ViewportClass::EmbeddedWindow
-                    && ui.button("Close document").clicked()
+                    && Text::CloseDocument.button(ui).clicked()
                 {
                     document.confirm_close = document.edited;
                     document.closed = !document.edited;
@@ -216,43 +217,48 @@ impl eframe::App for Notes {
 
 impl Document {
     fn show(&mut self, ui: &mut egui::Ui) -> bool {
-        self.complete(ui.ctx());
+        let title = self.title();
+        self.complete();
+        let updated_title = self.title();
+        if updated_title != title {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Title(updated_title));
+        }
         let mut new =
             ui.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::N));
         let toolbar = egui::Frame::new()
-            .fill(ui.visuals().faint_bg_color)
+            .fill(ui.visuals().panel_fill)
             .inner_margin(egui::Margin::symmetric(12, 8));
         egui::Panel::top("notes-tools")
             .resizable(false)
             .frame(toolbar)
             .show(ui, |ui| {
-                ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                ui.add_enabled_ui(self.pending.is_none() && self.dialog.is_none(), |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        let action = |label| {
-                            egui::Button::new(label)
-                                .frame_when_inactive(false)
-                                .min_size(egui::vec2(0.0, 26.0))
+                        let action = |ui: &mut egui::Ui, text: Text, primary: bool| {
+                            text.tag(
+                                ui.add(
+                                    egui::Button::new(text.get())
+                                        .frame_when_inactive(primary)
+                                        .min_size(egui::vec2(0.0, 26.0)),
+                                ),
+                            )
                         };
-                        new |= ui.add(action("New")).clicked();
-                        if ui.add(action("Open…")).clicked() {
-                            self.choose(Mode::Open);
+                        new |= action(ui, Text::New, false).clicked();
+                        if action(ui, Text::OpenMore, false).clicked() {
+                            self.choose(ui.ctx(), Mode::Open);
                         }
-                        if ui.add(action("Save")).clicked() {
-                            self.save();
+                        ui.separator();
+                        if self.path.is_some() && action(ui, Text::Save, true).clicked() {
+                            self.save(ui.ctx());
                         }
-                        if ui.add(action("Save as…")).clicked() {
-                            self.choose(Mode::Save);
+                        if action(ui, Text::SaveAs, self.path.is_none()).clicked() {
+                            self.choose(ui.ctx(), Mode::Save);
                         }
-                        if (self.path.is_some() || self.saved.is_some())
-                            && ui.add(action("Reopen saved")).clicked()
+                        if let Some(path) = self.path.clone()
+                            && action(ui, Text::Reopen, false).clicked()
                         {
-                            if let Some(path) = &self.path {
-                                self.replace_document(path.clone());
-                            } else if let Some(saved) = &self.saved {
-                                self.text.clone_from(saved);
-                                self.edited = false;
-                                self.status = "Opened".into();
-                            }
+                            self.replace_document(ui.ctx(), path);
                         }
                     });
                 });
@@ -262,27 +268,32 @@ impl Document {
             .frame(toolbar)
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    let path = self
-                        .path
-                        .as_deref()
-                        .map_or_else(|| "Untitled".into(), |path| path.display().to_string());
-                    let path_width = ui.available_width() * 0.45;
-                    ui.add_sized(
-                        [path_width, 0.0],
-                        egui::Label::new(egui::RichText::new(path).weak())
-                            .halign(egui::Align::Min)
-                            .truncate(),
-                    );
+                    if let Some(path) = &self.path {
+                        let path = path.display().to_string();
+                        ui.add_sized(
+                            [ui.available_width() * 0.45, 0.0],
+                            egui::Label::new(egui::RichText::new(&path).weak())
+                                .halign(egui::Align::Min)
+                                .truncate(),
+                        )
+                        .on_hover_text(path);
+                    }
                     let status = if self.pending.is_some() {
-                        "Working…"
-                    } else if self.edited && self.status.is_empty() {
-                        "Unsaved changes"
+                        Some(&Status::Text(Text::Working))
+                    } else if self.edited && self.status.is_none() {
+                        Some(&Status::Text(Text::Unsaved))
                     } else {
-                        &self.status
+                        self.status.as_ref()
                     };
-                    if !status.is_empty() {
-                        ui.separator();
-                        ui.weak(status);
+                    if let Some(status) = status {
+                        match status {
+                            Status::Text(text) => {
+                                text.tag(ui.weak(text.get()));
+                            }
+                            Status::Error(error) => {
+                                ui.weak(Text::FileOperationFailed.with(error));
+                            }
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.weak("UTF-8")
@@ -290,37 +301,42 @@ impl Document {
                 });
             });
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().inner_margin(14))
+            .frame(
+                egui::Frame::new()
+                    .fill(ui.visuals().panel_fill)
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
+            )
             .show(ui, |ui| {
                 let height = ui.available_height();
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        let response = ui
-                            .add_enabled(
+                        let response = Text::NoteText.tag(
+                            ui.add_enabled(
                                 self.pending.is_none(),
                                 egui::TextEdit::multiline(&mut self.text)
-                                    .font(egui::TextStyle::Monospace)
+                                    .font(egui::TextStyle::Body)
                                     .desired_width(f32::INFINITY)
                                     .min_size(egui::vec2(0.0, height))
                                     .margin(0)
                                     .frame(egui::Frame::NONE)
-                                    .hint_text("Note"),
+                                    .hint_text(Text::Note.get()),
                             )
-                            .accessible_name("Note text");
+                            .accessible_name(Text::NoteText.get()),
+                        );
                         if response.changed() {
                             self.edited = true;
-                            self.status.clear();
+                            self.status = None;
                         }
                     });
             });
         if self.confirm_close || self.replace.is_some() {
             let dialog = egui::Modal::new(egui::Id::unique("discard-note")).show(ui.ctx(), |ui| {
-                ui.heading("Discard unsaved changes?");
+                ui.heading(Text::DiscardChanges.get());
                 ui.horizontal(|ui| {
                     (
-                        ui.button("Cancel").clicked(),
-                        ui.button("Discard").clicked(),
+                        Text::Cancel.button(ui).clicked(),
+                        Text::Discard.button(ui).clicked(),
                     )
                 })
                 .inner
@@ -328,7 +344,7 @@ impl Document {
             if dialog.inner.1 {
                 self.closed = self.confirm_close;
                 if let Some(path) = self.replace.take() {
-                    self.open(path);
+                    self.open(ui.ctx(), ui.ctx().viewport_id(), path);
                 }
             }
             if dialog.inner.0 || dialog.inner.1 || dialog.should_close() {
@@ -341,21 +357,23 @@ impl Document {
         {
             let mode = *mode;
             self.dialog = None;
-            if let Selection::File(path) = result {
-                match mode {
-                    Mode::Open => self.replace_document(path),
-                    Mode::Save => self.save_as(path),
-                }
+            match result {
+                Selection::File(path) => match mode {
+                    Mode::Open => self.replace_document(ui.ctx(), path),
+                    Mode::Save => self.save_as(ui.ctx(), path),
+                },
+                Selection::Failed(error) => self.status = Some(Status::Error(error)),
+                Selection::Cancel => {}
             }
         }
         new
     }
 
-    fn replace_document(&mut self, path: PathBuf) {
+    fn replace_document(&mut self, ctx: &egui::Context, path: PathBuf) {
         if self.edited && self.path.as_ref() != Some(&path) {
             self.replace = Some(path);
         } else {
-            self.open(path);
+            self.open(ctx, ctx.viewport_id(), path);
         }
     }
 }

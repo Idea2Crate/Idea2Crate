@@ -73,11 +73,6 @@ under `/workspace` are shared within one local desktop page, and reload clears t
 With `i2app cargo-config`, the Virtual Desktop standard library runs ordinary
 `std::thread` background tasks in Web Workers by default.
 See [threaded Wasm builds](docs/quick-start.md#用-rust-线程执行后台任务) for browser requirements.
-The CLI can also load the generated `.js` and adjacent `.wasm` of a compatible
-Emscripten build. Virtual Desktop initializes a separate virtual working directory
-before `start()`. Compatible Emscripten apps can run directly on the desktop or
-be installed from an `.i2app` bundle. This path is experimental. The eframe 0.37 renderers used by
-the examples require upstream changes for that build target.
 
 Standalone previews open the app and its egui windows on one canvas.
 The installable desktop manages shortcuts, the Dock, and independent apps.
@@ -88,7 +83,6 @@ Wasm threads on hosts such as GitHub Pages. It also accepts a prebuilt `.i2app` 
 Pass `--no-service-worker` when the host or the site's existing Service Worker
 already provides the isolation headers.
 Add a preview title and release links with `--name`, `--download`, and `--link`.
-`pack --site` and `export-site` also accept existing sites with an `index.html`.
 See the [static site layout](docs/static-site.md) for the generated files and
 browser startup sequence.
 
@@ -181,16 +175,18 @@ same version's Playwright-compatible client with an already-open page:
 import {VirtualDesktopPage} from './client.mjs';
 const app = new VirtualDesktopPage(page);
 await app.ready();
-await app.control('TextInput', 'Title', {window: 'Project brief'}).fill('New title');
-await app.control('Button', 'Save', {window: 'Project brief'}).click();
-const reviewed = await app.control('CheckBox', 'Reviewed', {window: 'Project brief'}).read();
-console.assert(reviewed.checked === false);
+await app.byKey('NoteText').fill('New note');
+await app.byKey('Save').click();
+await app.waitForSnapshot(state => state.controls.some(control => control.key === 'Saved'));
 await app.reset(); // Restart the app and wait for its first frame.
 ```
 
 `ready()` finds the application inside the Virtual Desktop. Call it again after
 reloading the page.
-For custom hosts, pass `{frame}` to select the observation frame explicitly.
+Pass `{canvas: selector}` to select a specific app by its `data-app-id` on the
+desktop. Controls with an AccessKit author ID expose it as `key` for
+`byKey(key, {windowId})`. For controls discovered by their accessible name, use
+`control(role, name)`.
 The client resolves each target from a fresh snapshot and sends real browser
 input. Missing, ambiguous, disabled and outside-viewport controls have distinct
 errors. Use window scope for ambiguous names, and reveal or scroll to offscreen
@@ -247,6 +243,5 @@ and OS I/O. The consuming project configures its network fixtures.
 观察负责控件名称、状态与窗口归属，测试环境负责内存剪贴板和可选重置。
 虚拟桌面提供应用启动、移动、缩放和关闭。Agent 可在独立浏览器上下文中
 并行进行快速模拟回归，最终仍需在相应平台的虚拟机或实体机上验收。
-独立工作台的表单、文本、画布和多窗口都走正常 egui 输入。
 
 MIT licensed. Original extraction copyright belongs to Snip2Pin contributors.

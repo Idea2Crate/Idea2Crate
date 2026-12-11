@@ -1,10 +1,11 @@
-import {readMounts} from './mounts.mjs';
+import {mountManifest, mountRoot, readMounts} from './mounts.mjs';
+import {t} from './i18n.mjs';
 
 const mounted = new WeakSet();
 let threaded = false;
 
 /** Initialize the app runtime. Return false if a Service Worker reload is pending. */
-export async function initializeWeb(init, wasmModule, bindingsUrl) {
+export async function initializeWeb(init, wasmModule, bindingsUrl, desktop = false) {
   const exports = WebAssembly.Module.exports(wasmModule);
   threaded = exports.some(({name}) => name === 'i2app_run_thread_v1');
   if (threaded && !globalThis.crossOriginIsolated) {
@@ -20,27 +21,33 @@ export async function initializeWeb(init, wasmModule, bindingsUrl) {
   if (threaded && WebAssembly.Module.imports(wasmModule).some(({module, name}) =>
     module === './i2app-threads.mjs' && (name === 'i2app_spawn_thread_v1' || name === 'i2app_workspace_v1'))) {
     const {configureThreads} = await import(new URL('i2app-threads.mjs', bindingsUrl));
-    configureThreads(bindingsUrl, wasmModule, wasm);
+    configureThreads(bindingsUrl, wasmModule, wasm, mountRoot, desktop);
   }
-  const filesystem = exports.find(({name}) => name.startsWith('i2app_mount_file_v'));
+  const filesystem = exports.find(({name}) => /^i2app_mount_file_v\d+$/.test(name));
   if (!filesystem || mounted.has(wasm)) return true;
-  if (filesystem.name !== 'i2app_mount_file_v1'
+  const lazy = filesystem.name === 'i2app_mount_file_v2';
+  if ((!lazy && filesystem.name !== 'i2app_mount_file_v1')
       || typeof wasm.i2app_mount_buffer_v1 !== 'function'
-      || typeof wasm.i2app_mount_file_v1 !== 'function'
+      || typeof wasm[filesystem.name] !== 'function'
       || !(wasm.memory instanceof WebAssembly.Memory)) {
     throw Error('Unsupported i2app filesystem ABI');
   }
   const encoder = new TextEncoder();
-  for (const [path, contents] of await readMounts()) {
+  const files = lazy ? Object.entries(await mountManifest()) : await readMounts();
+  for (const [path, contents] of files) {
     const name = encoder.encode(path);
-    const length = name.length + contents.length;
+    if (lazy && (!Number.isSafeInteger(contents) || contents < 0)) {
+      throw Error(`Invalid mounted file size: ${path}`);
+    }
+    const length = lazy ? name.length : name.length + contents.length;
     if (length > 0x7fffffff) throw Error(`Mounted file too large: ${path}`);
     const offset = wasm.i2app_mount_buffer_v1(length);
     if (!offset) throw Error(`Could not allocate mounted file: ${path}`);
     const buffer = new Uint8Array(wasm.memory.buffer, offset >>> 0, length);
     buffer.set(name);
-    buffer.set(contents, name.length);
-    if (wasm.i2app_mount_file_v1(name.length) !== 0) {
+    if (!lazy) buffer.set(contents, name.length);
+    const status = lazy ? wasm.i2app_mount_file_v2(BigInt(contents)) : wasm.i2app_mount_file_v1(name.length);
+    if (status !== 0) {
       throw Error(`Could not mount file: ${path}`);
     }
   }
@@ -67,7 +74,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
     const failure = status ?? document.querySelector('#status');
     if (failure) {
       failure.setAttribute('data-startup-error', threadError);
-      failure.textContent = `Rust thread failed: ${threadError}`;
+      failure.textContent = t('threadFailed', threadError);
     }
     return;
   }
@@ -103,7 +110,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
   async function launch() {
     if (status?.hasAttribute('data-startup-error')) {
       status.removeAttribute('data-startup-error');
-      status.textContent = 'Loading…';
+      status.textContent = t('runtimeLoading');
     }
     try {
       handle = await start({generation, reset});
@@ -113,7 +120,7 @@ export async function mount(start, {status = document.querySelector('#status')} 
       if (status && !stopped) {
         const failure = String(error) || 'Unknown error';
         status.setAttribute('data-startup-error', failure);
-        status.textContent = `Loading failed: ${failure}`;
+        status.textContent = t('runtimeFailed', failure);
         if (!status.isConnected) document.body.append(status);
       }
       throw error;

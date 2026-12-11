@@ -4,7 +4,7 @@ use wasm_bindgen::{JsCast, prelude::*};
 type ClipboardHandler = Closure<dyn Fn(web_sys::ClipboardEvent)>;
 
 #[cfg(feature = "launcher")]
-mod host;
+pub(crate) mod host;
 #[cfg(feature = "launcher")]
 mod launcher;
 #[cfg(feature = "launcher")]
@@ -22,6 +22,10 @@ pub use launcher::{WebApp, launch, launch_on};
 pub(crate) mod startup;
 #[cfg(feature = "launcher")]
 pub(crate) mod viewports;
+#[cfg(feature = "launcher")]
+pub(crate) mod worker_app;
+#[cfg(feature = "launcher")]
+mod worker_glyphs;
 
 fn available_document() -> Result<web_sys::Document, JsValue> {
     let window = web_sys::window().ok_or_else(|| JsValue::from_str("window unavailable"))?;

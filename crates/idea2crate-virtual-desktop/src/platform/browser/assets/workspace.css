@@ -26,7 +26,18 @@ header {
 }
 .menus, #dock { display: flex; gap: 5px; align-items: center; min-width: 0; }
 #dock { justify-content: safe center; overflow: auto; padding: 3px; }
-time { color: #d6e2f5; font-variant-numeric: tabular-nums; justify-self: end; }
+.desktop-status { display: flex; align-items: center; justify-self: end; gap: 8px; white-space: nowrap; }
+.desktop-status time { color: #d6e2f5; font-variant-numeric: tabular-nums; }
+#clipboard-tip {
+  position: absolute; top: calc(100% + 6px); right: 8px; z-index: 2;
+  max-width: calc(100vw - 16px); padding: 7px 11px; border-radius: 8px;
+  background: #101a2e; color: #f6f9ff; box-shadow: 0 4px 16px #07101d40;
+  font-size: 13px; white-space: normal; pointer-events: none; visibility: hidden;
+}
+#system-clipboard:is(:hover, :focus-visible) + #clipboard-tip { visibility: visible; }
+#system-clipboard { display: grid; place-items: center; padding: 5px; border-radius: 6px; color: #a0aec5; background: transparent; }
+#system-clipboard[aria-pressed="true"] { color: #e1edff; background: #364b73; }
+#system-clipboard:hover:not(:disabled) { background: #273754; }
 details { position: relative; min-width: 0; }
 summary { cursor: pointer; padding: 7px 8px; border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 details[open] > summary, summary:hover { background: #273754; }
@@ -36,6 +47,14 @@ details[open] > summary, summary:hover { background: #273754; }
 }
 .menu button { text-align: left; display: block; width: 100%; padding: 8px; background: transparent; border-radius: 6px; }
 .menu button:hover:not(:disabled) { background: var(--hover); }
+#context-menu {
+  position: fixed; inset: auto; margin: 0; min-width: 0; width: min(220px, 100vw - 12px);
+  max-height: calc(100dvh - 12px); overflow: auto; overscroll-behavior: contain;
+}
+#context-menu button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#context-menu button:focus-visible { outline-offset: -2px; background: var(--hover); }
+#context-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+#context-menu [data-action="uninstall"]:enabled { color: light-dark(#b32338, #ff98a8); }
 #desktop { position: relative; overflow: hidden; isolation: isolate; }
 #wallpaper { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #icons {
@@ -46,9 +65,10 @@ details[open] > summary, summary:hover { background: #273754; }
 .shortcut {
   min-width: 0; padding: 3px 5px 5px; border-radius: 9px; background: transparent;
   display: grid; align-content: start; gap: 3px; justify-items: center; text-align: center;
-  text-shadow: 0 1px 3px #102036; color: #f5f8ff; font-size: 12px; pointer-events: auto; overflow: hidden;
+  color: #f5f8ff; font-size: 12px; pointer-events: auto; overflow: hidden;
 }
 .shortcut:hover { background: #e1ecff22; }
+.shortcut > .tile, .shortcut-label { opacity: 0; }
 .tile {
   width: 37px; height: 37px; border-radius: 9px; display: grid; place-items: center;
   background: #2d486c; color: #eff5fd; font-size: 17px; font-weight: 650; text-shadow: none; overflow: hidden;
@@ -62,8 +82,11 @@ details[open] > summary, summary:hover { background: #273754; }
   content: ''; position: absolute; bottom: 2px; left: calc(50% - 2px);
   width: 4px; height: 3px; background: #b8d1ff; border-radius: 2px;
 }
-/* Keep transparent guest canvases when the desktop appearance changes. */
-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.app-surface { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+/* Minimizing a window must not report a zero-sized desktop to its Worker. */
+.app-surface[hidden] { display: block; visibility: hidden; }
+canvas.app-surface:focus { outline: none; }
+.app-ime { position: fixed; width: 1px; height: 1px; padding: 0; opacity: 0; pointer-events: none; }
 #version {
   position: absolute; bottom: 12px; right: 14px; padding: 5px 8px; border-radius: 7px;
   color: #e6efff; background: #1626419e; font-size: 12px;
@@ -83,6 +106,21 @@ h1 { font-size: 19px; margin: 0 0 12px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .actions button { padding: 8px 12px; border-radius: 8px; background: var(--hover); }
 #install-confirm { background: var(--accent); color: var(--accent-ink); }
+#file-dialog { width: min(510px, calc(100% - 24px)); }
+.file-location { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+#file-up { padding: 5px 10px; border-radius: 6px; background: var(--hover); }
+#file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#file-entries, #file-name {
+  display: block; width: 100%; font: inherit; color: inherit; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 8px; padding: 6px;
+}
+#file-entries { max-height: 46vh; }
+#file-entries option { padding: 4px 6px; }
+#file-info { margin: 6px 0; font-size: 12px; }
+#file-info:empty { display: none; }
+#file-name-field:not([hidden]) { display: block; margin-top: 12px; }
+#file-name { margin-top: 4px; }
+#file-submit:not(:disabled) { background: var(--accent); color: var(--accent-ink); }
 @media (max-width: 620px) {
   header { padding: 4px; grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto; gap: 3px; }
   #icons { grid-auto-flow: row; grid-template: none; grid-template-columns: repeat(auto-fill, 82px); align-content: start; }

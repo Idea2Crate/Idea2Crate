@@ -19,11 +19,12 @@ Open the loopback URL printed by the command, then open Notes from the desktop
 or Dock. Copy only `notes.i2app` and the CLI to another machine to serve the
 same build.
 
-- `src/app.rs` uses the same egui document windows, file dialog and `std::fs` calls
-  on both targets. **New** opens a separate document window. Use **Open…** to pick
-  `example.txt`, **Save** to edit it in the running
-  instance, or **Save as…** to create a file. **Reopen saved** reloads the current
-  document.
+- `src/app.rs` shares its document windows, file selection interface and
+  `std::fs` calls across targets. **New** opens a blank document in a separate
+  window. **Save as…** names an untitled document. After opening or saving a
+  file, the title uses its file name and **Save** updates that file.
+- **Open…** opens the virtual desktop's file chooser in the demo and the
+  operating system's chooser in the native app. The package includes `example.txt`.
 - In the virtual desktop, double-click a text file in Files to open it in Notes.
   The launcher delivers its workspace path through egui's file input.
 - `src/main.rs` defines one `create_app()` for both targets. The native entry passes it
@@ -47,7 +48,7 @@ cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-
   --mount ./draft.txt:notes/draft.txt
 ```
 
-Select **Reopen saved** to load the mounted text, then **Save** to write changes
+Choose `notes/draft.txt` with **Open…**, then **Save** to write changes
 inside this instance. Reloading restores the mounted file's initial contents.
 
 See the [quick start](../../crates/idea2crate-virtual-desktop/docs/quick-start.md) for using

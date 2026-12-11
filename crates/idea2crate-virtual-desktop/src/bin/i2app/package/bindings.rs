@@ -1,9 +1,10 @@
 //! Produce and load the files belonging to a WebAssembly entry.
-use super::{Bundle, Runtime, collect_files, is_js, read_asset};
+use super::{Bundle, collect_snippets, read_asset};
 use crate::{Result, asset::Asset, cli::BindingOptions};
 use std::{collections::BTreeMap, fs, io, path::Path, process::Command, str};
 
-const WEB_BUILD_HINT: &str = "build an eframe app for wasm32-unknown-unknown with the standard Virtual Desktop entry, or pass the generated .js entry of a compatible Emscripten build";
+const WEB_BUILD_HINT: &str =
+    "build an eframe app for wasm32-unknown-unknown with the standard Virtual Desktop entry";
 
 pub(super) fn read_wasm_bindings(
     source: &Path,
@@ -100,55 +101,33 @@ pub(super) fn read_bindings(source: &Path, load: fn(&Path) -> Result<Asset>) -> 
         .ok_or("expected a UTF-8 filename for the generated JS entry")?;
     let stem = entry.strip_suffix(".js").expect("validated JS entry");
     let directory = source.parent().unwrap_or(Path::new(""));
-    let web_wasm_missing = fs::symlink_metadata(directory.join(Runtime::Web.wasm_name(stem)))
-        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound);
-    let emscripten_wasm = if web_wasm_missing {
-        // Cargo preserves the binary name for JS and uses the crate name for WASM.
-        [stem.to_owned(), stem.replace('-', "_")]
-            .into_iter()
-            .map(|name| directory.join(Runtime::Emscripten.wasm_name(&name)))
-            .find(|path| path.is_file())
-    } else {
-        None
-    };
-    let runtime = if emscripten_wasm.is_some() {
-        Runtime::Emscripten
-    } else {
-        Runtime::Web
-    };
-    let wasm = runtime.wasm_name(stem);
+    let wasm = format!("{stem}_bg.wasm");
     let glue = format!("{stem}_bg.js");
     let script = load(source)?;
-    let wasm_asset = load(&emscripten_wasm.unwrap_or_else(|| directory.join(&wasm)))?;
-    let mut assets = BTreeMap::from([(entry.to_owned(), script), (wasm, wasm_asset)]);
-    if runtime.is_web() {
-        let bytes = assets[entry].contents()?;
-        let bindings = str::from_utf8(&bytes)?;
-        if !bindings
-            .lines()
-            .any(|line| line.trim_start().starts_with("export function start("))
-        {
-            return Err(format!(
-                "{} does not export start() in wasm-bindgen web bindings; {WEB_BUILD_HINT}",
-                source.display()
-            )
-            .into());
-        }
+    if !str::from_utf8(&script.contents()?)?
+        .lines()
+        .any(|line| line.trim_start().starts_with("export function start("))
+    {
+        return Err(format!(
+            "{} does not export start() in wasm-bindgen web bindings; {WEB_BUILD_HINT}",
+            source.display()
+        )
+        .into());
     }
-    for name in std::iter::once(glue).chain(runtime.preloaded_data(stem)) {
-        let path = directory.join(&name);
-        match fs::symlink_metadata(&path) {
-            Ok(_) => {
-                assets.insert(name, load(&path)?);
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
+    let wasm_asset = load(&directory.join(&wasm))?;
+    let mut assets = BTreeMap::from([(entry.to_owned(), script), (wasm, wasm_asset)]);
+    let path = directory.join(&glue);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            assets.insert(glue, load(&path)?);
         }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     let snippets = directory.join("snippets");
     match fs::symlink_metadata(&snippets) {
         Ok(metadata) if metadata.is_dir() => {
-            collect_files(&snippets, "snippets", is_js, load, &mut assets)?
+            collect_snippets(&snippets, "snippets", load, &mut assets)?
         }
         Ok(_) => return Err(format!("expected a directory at {}", snippets.display()).into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -158,6 +137,6 @@ pub(super) fn read_bindings(source: &Path, load: fn(&Path) -> Result<Asset>) -> 
     Ok(Bundle {
         entry: entry.to_owned(),
         assets,
-        runtime,
+        install: None,
     })
 }

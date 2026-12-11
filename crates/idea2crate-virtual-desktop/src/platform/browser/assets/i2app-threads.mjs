@@ -1,7 +1,45 @@
 let spawn;
 let filesystemMemory;
 let sharedWorkspace = false;
+let mountRoot;
 const workspaceError = -9;
+
+// Synchronous Rust file reads run in the requesting Worker. The UI thread
+// never waits for the network.
+export function i2app_read_mount_v2(pathAddress, pathLength, offset, address, length) {
+  if (typeof document !== 'undefined') return -10;
+  try {
+    const pathBytes = new Uint8Array(filesystemMemory.buffer, pathAddress >>> 0, pathLength);
+    const path = new TextDecoder().decode(pathBytes.slice());
+    const target = new URL(path.split('/').map(encodeURIComponent).join('/'), mountRoot);
+    const start = Number(offset);
+    const end = start + length - 1;
+    const request = new XMLHttpRequest();
+    request.open('GET', target, false);
+    request.responseType = 'arraybuffer';
+    request.timeout = 30_000;
+    request.setRequestHeader('Range', `bytes=${start}-${end}`);
+    request.send();
+    if (request.status === 404) return -1;
+    if (request.status === 416 && /^bytes \*\/\d+$/.test(request.getResponseHeader('Content-Range') ?? '')) return 0;
+    if (![200, 206].includes(request.status)) return -2;
+    const bytes = new Uint8Array(request.response);
+    let chunk;
+    if (request.status === 206) {
+      const range = /^bytes (\d+)-(\d+)\/\d+$/.exec(request.getResponseHeader('Content-Range') ?? '');
+      if (!range || Number(range[1]) !== start || Number(range[2]) !== start + bytes.length - 1
+          || bytes.length > length) return -2;
+      chunk = bytes;
+    } else {
+      // A static host can ignore Range and send the entire file.
+      chunk = bytes.subarray(start, end + 1);
+    }
+    new Uint8Array(filesystemMemory.buffer, address >>> 0, chunk.length).set(chunk);
+    return chunk.length;
+  } catch {
+    return -2;
+  }
+}
 
 export function i2app_workspace_available_v1() {
   return Number(sharedWorkspace);
@@ -9,11 +47,6 @@ export function i2app_workspace_available_v1() {
 
 export function i2app_workspace_v1(operation, handle, position, address, length, result, capacity) {
   if (!sharedWorkspace || !filesystemMemory) return workspaceError;
-  if (typeof document !== 'undefined') {
-    if (operation !== 10) return -10; // A Window cannot block on a Worker reply.
-    window.sandboxWorkspaceFiles(operation, handle, 0, new Uint8Array()).catch(() => {});
-    return 0;
-  }
   if (length > 65536 || capacity > 65536) return -6;
   const mailbox = new SharedArrayBuffer(8 + capacity);
   const status = new Int32Array(mailbox, 0, 2);
@@ -28,11 +61,11 @@ export function i2app_workspace_v1(operation, handle, position, address, length,
   return count;
 }
 
-async function answerWorkspace({mailbox, operation, handle, position, data}) {
+export function answerWorkspace({mailbox, operation, handle, position, data}, exchange) {
   const status = new Int32Array(mailbox, 0, 2);
   let count = workspaceError;
   try {
-    const reply = await window.sandboxWorkspaceFiles(operation, handle, position, data);
+    const reply = exchange(operation, handle, position, data);
     if (reply instanceof Uint8Array) {
       const output = new Uint8Array(mailbox, 8);
       if (operation !== 12 && reply.byteLength > output.byteLength) {
@@ -70,57 +103,59 @@ export function i2app_thread_parallelism_v1() {
   return navigator.hardwareConcurrency ?? 0;
 }
 
-export function configureThreads(bindingsUrl, module, wasm) {
+export function configureThreads(bindingsUrl, module, wasm, filesUrl, desktop) {
   if (spawn) return;
   if (!(wasm.memory?.buffer instanceof SharedArrayBuffer)
       || typeof wasm.__wbindgen_thread_destroy !== 'function') {
     throw Error('Threaded i2app bindings must use wasm-bindgen shared memory');
   }
   filesystemMemory = wasm.memory;
-  sharedWorkspace = window.parent !== window && typeof window.sandboxWorkspaceFiles === 'function';
-  let failed = false;
-  function fail(message) {
-    if (failed) return;
-    failed = true;
-    // A panic or failed Worker startup can leave tasks waiting on shared state.
-    // Discard the Wasm instance rather than running app code against that state.
-    const url = new URL(location.href);
-    url.searchParams.set('i2app-thread-error', String(message).slice(0, 512));
-    location.replace(url);
+  mountRoot = filesUrl;
+  sharedWorkspace = desktop;
+  const configuration = {bindingsUrl, module, memory: wasm.memory, filesUrl, sharedWorkspace};
+  if (desktop) {
+    postMessage({type: 'threads', configuration});
+    spawn = (task, stack) => postMessage({type: 'spawn', task, stack});
+  } else {
+    spawn = startThreads(configuration, data => {
+      if (data.type !== 'failed') return;
+      // Discard an instance with a failed Rust thread and show its error on reload.
+      const url = new URL(location.href);
+      url.searchParams.set('i2app-thread-error', String(data.error).slice(0, 512));
+      location.replace(url);
+    }).spawn;
   }
-  function startWorker(task, stack) {
-    if (failed) throw Error('Worker runtime has failed');
-    const worker = new Worker(import.meta.url, {type: 'module'});
+}
+
+export function startThreads(configuration, receive) {
+  const workers = new Set();
+  const url = new URL('i2app-threads.mjs', configuration.bindingsUrl);
+  const fail = error => receive({type: 'failed', error});
+  function start(task, stack) {
+    const worker = new Worker(url, {type: 'module'});
+    workers.add(worker);
     worker.addEventListener('error', event => {
       event.preventDefault();
       fail(event.message || 'Could not start a Rust Web Worker');
     });
     worker.addEventListener('messageerror', () => fail('Could not read a Rust Web Worker message'));
     worker.addEventListener('message', ({data}) => {
-      switch (data.type) {
-        case 'spawn':
-          try {
-            startWorker(data.task, data.stack);
-          } catch (error) {
-            fail(error);
-          }
-          break;
-        case 'failed':
-          fail(data.error);
-          break;
-        case 'workspace':
-          answerWorkspace(data).catch(() => {});
-          break;
-      }
+      if (data.type === 'spawn') start(data.task, data.stack);
+      else if (data.type === 'finished') workers.delete(worker);
+      else receive(data);
     });
     try {
-      worker.postMessage({bindingsUrl, module, memory: wasm.memory, task, stack, sharedWorkspace});
+      worker.postMessage({...configuration, task, stack});
     } catch (error) {
+      workers.delete(worker);
       worker.terminate();
-      throw error;
+      fail(error.message);
     }
   }
-  spawn = startWorker;
+  return {spawn: start, close() {
+    for (const worker of workers) worker.terminate();
+    workers.clear();
+  }};
 }
 
 if (typeof DedicatedWorkerGlobalScope !== 'undefined'
@@ -129,18 +164,21 @@ if (typeof DedicatedWorkerGlobalScope !== 'undefined'
   // Nested spawns go through the browser UI. The spawning Worker can join
   // immediately because the UI handles the request independently.
   spawn = (task, stack) => postMessage({type: 'spawn', task, stack});
+  self.i2appRequestRepaint = delay => postMessage({type: 'repaint', delay});
   self.addEventListener('message', async ({data}) => {
     try {
-      const {bindingsUrl, module, memory, task, stack} = data;
+      const {bindingsUrl, module, memory, task, stack, filesUrl} = data;
       const {default: init} = await import(bindingsUrl);
       const wasm = await init({module_or_path: module, memory, thread_stack_size: stack});
       filesystemMemory = wasm.memory;
+      mountRoot = filesUrl;
       sharedWorkspace = data.sharedWorkspace;
       wasm.i2app_run_thread_v1(task);
       wasm.__wbindgen_thread_destroy(0, 0, 0);
     } catch (error) {
       postMessage({type: 'failed', error: String(error)});
     } finally {
+      postMessage({type: 'finished'});
       self.close();
     }
   }, {once: true});
