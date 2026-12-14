@@ -4,11 +4,14 @@ use crate::ffi::OsString;
 use crate::fs::TryLockError;
 use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut, SeekFrom};
 use crate::path::{Component, Path, PathBuf};
-use crate::sync::{Arc, LazyLock, Mutex};
+use crate::sync::{Arc, LazyLock, Mutex, MutexGuard};
 pub use crate::sys::fs::common::Dir;
 use crate::sys::time::SystemTime;
 use crate::sys::unsupported;
 
+#[cfg(i2app_workspace)]
+#[path = "virtual_mount.rs"]
+mod mount;
 #[cfg(i2app_workspace)]
 #[path = "virtual_workspace.rs"]
 mod workspace;
@@ -24,7 +27,8 @@ struct Contents {
 
 #[derive(Debug)]
 enum FileBytes {
-    Mounted(Vec<u8>),
+    #[cfg(i2app_workspace)]
+    Mounted(mount::File),
     Local(Vec<u8>),
 }
 
@@ -35,32 +39,46 @@ impl Default for FileBytes {
 }
 
 impl FileBytes {
-    fn as_slice(&self) -> &[u8] {
+    fn len(&self) -> u64 {
         match self {
-            Self::Mounted(bytes) | Self::Local(bytes) => bytes,
+            #[cfg(i2app_workspace)]
+            Self::Mounted(file) => file.size,
+            Self::Local(bytes) => bytes.len() as u64,
         }
     }
 
-    // Copy only the retained bytes. An overwrite that truncates to zero
-    // discards the snapshot without copying.
-    fn resize(&mut self, len: usize) -> io::Result<&mut [u8]> {
-        if let Self::Mounted(source) = self {
-            let mut bytes = Vec::new();
-            bytes
-                .try_reserve_exact(len)
-                .map_err(|_| ErrorKind::OutOfMemory)?;
-            bytes.extend_from_slice(&source[..len.min(source.len())]);
-            *self = Self::Local(bytes);
+    fn local(&mut self) -> &mut Vec<u8> {
+        match self {
+            Self::Local(bytes) => bytes,
+            #[cfg(i2app_workspace)]
+            Self::Mounted(_) => unreachable!("materialize the mount before editing"),
         }
-        let Self::Local(bytes) = self else {
-            unreachable!()
-        };
-        bytes
-            .try_reserve(len.saturating_sub(bytes.len()))
-            .map_err(|_| ErrorKind::OutOfMemory)?;
-        bytes.resize(len, 0);
-        Ok(bytes)
     }
+}
+
+fn resize(bytes: &mut Vec<u8>, len: usize) -> io::Result<()> {
+    bytes
+        .try_reserve(len.saturating_sub(bytes.len()))
+        .map_err(|_| ErrorKind::OutOfMemory)?;
+    bytes.resize(len, 0);
+    Ok(())
+}
+
+fn for_write(data: &FileData, _keep: u64) -> io::Result<MutexGuard<'_, Contents>> {
+    let contents = data.lock().unwrap();
+    #[cfg(i2app_workspace)]
+    if let FileBytes::Mounted(file) = &contents.bytes {
+        let file = file.clone();
+        drop(contents);
+        // Metadata and concurrent reads remain available while loading the copy.
+        let bytes = file.copy_prefix(_keep)?;
+        let mut contents = data.lock().unwrap();
+        if matches!(contents.bytes, FileBytes::Mounted(_)) {
+            contents.bytes = FileBytes::Local(bytes);
+        }
+        return Ok(contents);
+    }
+    Ok(contents)
 }
 
 #[derive(Clone)]
@@ -89,6 +107,7 @@ extern "C" fn i2app_mount_buffer_v1(len: usize) -> *mut u8 {
     buffer.as_mut_ptr()
 }
 
+#[cfg(not(i2app_workspace))]
 #[unsafe(no_mangle)]
 extern "C" fn i2app_mount_file_v1(path_len: usize) -> i32 {
     let mut buffer = crate::mem::take(&mut *MOUNT_BUFFER.lock().unwrap());
@@ -98,7 +117,28 @@ extern "C" fn i2app_mount_file_v1(path_len: usize) -> i32 {
     else {
         return 1;
     };
-    let path = Path::new(path);
+    let path = PathBuf::from(path);
+    buffer.drain(..path_len);
+    register_mount(&path, FileBytes::Local(buffer))
+}
+
+#[cfg(i2app_workspace)]
+#[unsafe(no_mangle)]
+extern "C" fn i2app_mount_file_v2(size: u64) -> i32 {
+    let buffer = crate::mem::take(&mut *MOUNT_BUFFER.lock().unwrap());
+    let Ok(name) = crate::str::from_utf8(&buffer) else {
+        return 1;
+    };
+    register_mount(
+        Path::new(name),
+        FileBytes::Mounted(mount::File {
+            path: Arc::from(name),
+            size,
+        }),
+    )
+}
+
+fn register_mount(path: &Path, bytes: FileBytes) -> i32 {
     if path.as_os_str().is_empty()
         || !path
             .components()
@@ -107,7 +147,6 @@ extern "C" fn i2app_mount_file_v1(path_len: usize) -> i32 {
         return 1;
     }
     let path = Path::new(WORKSPACE).join(path);
-    buffer.drain(..path_len);
     let mut tree = TREE.lock().unwrap();
     if matches!(tree.get(&path), Some(Node::Directory))
         || path
@@ -123,7 +162,7 @@ extern "C" fn i2app_mount_file_v1(path_len: usize) -> i32 {
     tree.insert(
         path,
         Node::File(Arc::new(Mutex::new(Contents {
-            bytes: FileBytes::Mounted(buffer),
+            bytes,
             readonly: false,
         }))),
     );
@@ -263,7 +302,7 @@ impl File {
                 return Err(ErrorKind::PermissionDenied.into());
             }
             if options.truncate {
-                contents.bytes.resize(0)?;
+                contents.bytes = FileBytes::default();
             }
         }
         Ok(Self {
@@ -328,9 +367,8 @@ impl File {
         match &self.data {
             FileStorage::Private(data) => {
                 let size = usize::try_from(size).map_err(|_| ErrorKind::FileTooLarge)?;
-                let mut data = data.lock().unwrap();
-                if size != data.bytes.as_slice().len() {
-                    data.bytes.resize(size)?;
+                if size as u64 != data.lock().unwrap().bytes.len() {
+                    resize(for_write(data, size as u64)?.bytes.local(), size)?;
                 }
                 Ok(())
             }
@@ -347,13 +385,25 @@ impl File {
         let len = match &self.data {
             FileStorage::Private(data) => {
                 let data = data.lock().unwrap();
-                let bytes = data.bytes.as_slice();
-                let start = usize::try_from(*position)
-                    .unwrap_or(usize::MAX)
-                    .min(bytes.len());
-                let len = len.min(bytes.len() - start);
-                consume(&bytes[start..start + len]);
-                len
+                match &data.bytes {
+                    FileBytes::Local(bytes) => {
+                        let start = usize::try_from(*position)
+                            .unwrap_or(usize::MAX)
+                            .min(bytes.len());
+                        let len = len.min(bytes.len() - start);
+                        consume(&bytes[start..start + len]);
+                        len
+                    }
+                    #[cfg(i2app_workspace)]
+                    FileBytes::Mounted(file) => {
+                        let file = file.clone();
+                        drop(data);
+                        let mut buffer = vec![0; file.read_size(*position, len)];
+                        let read = file.read(*position, &mut buffer)?;
+                        consume(&buffer[..read]);
+                        read
+                    }
+                }
             }
             #[cfg(i2app_workspace)]
             FileStorage::Shared(file) => {
@@ -403,8 +453,9 @@ impl File {
                 return Ok(written);
             }
         };
-        let mut data = data.lock().unwrap();
-        let len = data.bytes.as_slice().len();
+        let mut data = for_write(data, u64::MAX)?;
+        let bytes = data.bytes.local();
+        let len = bytes.len();
         let start = if self.append {
             len
         } else {
@@ -413,7 +464,8 @@ impl File {
         let end = start
             .checked_add(buf.len())
             .ok_or(ErrorKind::FileTooLarge)?;
-        data.bytes.resize(len.max(end))?[start..end].copy_from_slice(buf);
+        resize(bytes, len.max(end))?;
+        bytes[start..end].copy_from_slice(buf);
         *position = end as u64;
         Ok(buf.len())
     }
@@ -463,11 +515,7 @@ impl Node {
             Node::Directory => (0, false, FileType::Directory),
             Node::File(data) => {
                 let data = data.lock().unwrap();
-                (
-                    data.bytes.as_slice().len() as u64,
-                    data.readonly,
-                    FileType::File,
-                )
+                (data.bytes.len(), data.readonly, FileType::File)
             }
         };
         FileAttr {

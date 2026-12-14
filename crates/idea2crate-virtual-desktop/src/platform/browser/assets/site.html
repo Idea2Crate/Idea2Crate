@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{{APP_ISOLATION}}>
 <meta charset="utf-8">
 <meta name="application-name" content="{{APP_NAME}}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{APP_NAME}}</title>
+{{APP_ICON}}
 <style>
 html { color-scheme: light dark; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #e9edf1; }
@@ -48,66 +49,38 @@ canvas { width: 100%; height: 100%; display: block; }
   <p id="status-message" role="status"></p>
   <noscript><p>Enable JavaScript to use the interactive demo. / <span lang="zh-CN">请启用 JavaScript 以使用交互演示。</span></p></noscript>
   <div id="status-actions">
-    <button id="retry" type="button" aria-describedby="status-message" hidden>Reload demo</button>
+    <button id="retry" type="button" aria-describedby="status-message" hidden></button>
     {{APP_DOWNLOAD}}
   </div>
 </main>
 <canvas id="canvas" data-bindings="{{APP_BINDINGS}}" data-wasm="{{APP_WASM}}"></canvas>
 <footer id="app-footer" hidden>
-  <nav id="app-links" tabindex="-1" aria-label="Download and licenses">{{APP_LINKS}}</nav>
+  <nav id="app-links" tabindex="-1">{{APP_LINKS}}</nav>
 </footer>
 <script type="module">
 const name = document.querySelector('meta[name="application-name"]').content;
-const language = navigator.languages
-  .map(tag => tag.toLowerCase().split('-')[0])
-  .find(code => code === 'zh' || code === 'en');
-const messages = {
-  zh: {
-    loading: '正在加载交互演示…',
-    slow: '演示仍在加载。你可以继续等待，或重新加载。',
-    failed: '演示加载失败。',
-    graphicsFailed: '无法启动演示的图形界面。请尝试支持 WebGL 的其他浏览器，或下载桌面版。',
-    contextLost: '演示画面已中断。重新加载会重新启动应用。',
-    retry: '重新加载',
-    download: `下载 ${name}`,
-    title: `${name} · 交互演示`,
-    links: '下载与许可',
-    pageLinks: '网页链接',
-  },
-  en: {
-    loading: 'Loading interactive demo…',
-    slow: 'The demo is still loading. You can wait or reload.',
-    failed: 'Could not load the demo.',
-    graphicsFailed: 'Could not start the demo’s graphics. Try another browser with WebGL or download the desktop app.',
-    contextLost: 'The demo stopped rendering. Reloading restarts the app.',
-    retry: 'Reload demo',
-    download: `Download ${name}`,
-    title: `${name} · Interactive demo`,
-    links: 'Download and licenses',
-    pageLinks: 'Page links',
-  },
-};
-const copy = messages[language] ?? messages.en;
+const {language, t} = await import('./i18n.mjs');
 document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
-document.title = copy.title;
+document.title = t('title', name);
 const status = document.querySelector('#status');
 const message = document.querySelector('#status-message');
 const retry = document.querySelector('#retry');
 const rendererStep = 'renderer initialization';
 const contextLostStep = 'WebGL context lost';
 const canvas = document.querySelector('#canvas');
-message.textContent = copy.loading;
-retry.textContent = copy.retry;
+status.dataset.phase = 'loading';
+message.textContent = t('loading');
+retry.textContent = t('retry');
 retry.addEventListener('click', () => {
   const url = new URL(window.location.href);
   url.searchParams.set('reload', Date.now());
   window.location.replace(url);
 });
 const download = document.querySelector('#download');
-if (download) download.textContent = copy.download;
+if (download) download.textContent = t('download', name);
 const links = document.querySelector('#app-links');
-links.setAttribute('aria-label', copy.links);
-if (download || links.childElementCount) links.dataset.keyboardLink = copy.pageLinks;
+links.setAttribute('aria-label', t('links'));
+if (download || links.childElementCount) links.dataset.keyboardLink = t('pageLinks');
 if (language === 'zh') {
   for (const link of links.querySelectorAll('[data-label-zh]')) link.textContent = link.dataset.labelZh;
 }
@@ -118,8 +91,9 @@ canvas.addEventListener('webglcontextlost', () => {
   const active = document.activeElement;
   const moveFocus = document.hasFocus() && active !== document.body
     && !links.contains(active) && !status.contains(active);
-  message.textContent = copy.contextLost;
-  retry.textContent = copy.retry;
+  status.dataset.phase = 'context-lost';
+  message.textContent = t('contextLost');
+  retry.textContent = t('retry');
   retry.hidden = false;
   canvas.inert = true;
   if (status.isConnected) {
@@ -142,10 +116,12 @@ async function startupStep(name, run) {
 }
 
 function showStartupError(error) {
-  status.dataset.startupError ??= 'page initialization';
-  console.error('Virtual Desktop app failed to start', status.dataset.startupError, error);
-  if (status.dataset.startupError !== contextLostStep) {
-    message.textContent = status.dataset.startupError === rendererStep ? copy.graphicsFailed : copy.failed;
+  const step = status.dataset.startupError ?? 'page initialization';
+  console.error('Virtual Desktop app failed to start', step, error);
+  if (step !== contextLostStep) {
+    status.dataset.startupError = String(error);
+    status.dataset.phase = step === rendererStep ? 'graphics-failed' : 'failed';
+    message.textContent = step === rendererStep ? t('graphicsFailed') : t('failed');
     retry.hidden = false;
   }
   if (!status.isConnected) canvas.before(status);
@@ -162,19 +138,21 @@ function waitForFirstFrame() {
 }
 
 async function boot() {
-  // Direct links to the demo also need isolation. Do the navigation before
-  // downloading the application or making the slow-start controls available.
-  if (window.parent === window && !crossOriginIsolated) {
-    const isolation = await import('../site-isolation.mjs').catch(() => null);
-    if (await isolation?.reloadForIsolation()) return;
+  // Set up isolation before the app downloads can expose interactive recovery
+  // controls. A reload during that interaction would drop keyboard focus.
+  if ('isolation' in document.documentElement.dataset && window.parent === window && !crossOriginIsolated) {
+    const isolation = await import('./site-isolation.mjs').catch(() => null);
+    const reloading = await isolation?.reloadForIsolation().catch(() => false);
+    if (reloading) return;
   }
   slow = setTimeout(() => {
-    message.textContent = copy.slow;
+    status.dataset.phase = 'slow';
+    message.textContent = t('slow');
     retry.hidden = false;
   }, 5000);
   const bindingsUrl = new URL(canvas.dataset.bindings, import.meta.url).href;
   const wasmUrl = new URL(canvas.dataset.wasm, import.meta.url);
-  const launcher = startupStep('Virtual Desktop launcher', () => import('../launch.mjs'));
+  const launcher = startupStep('Virtual Desktop launcher', () => import('./launch.mjs'));
   const [{initializeWeb, mount}, bindings, wasm] = await Promise.all([
     launcher,
     startupStep(canvas.dataset.bindings, () => import(bindingsUrl)),

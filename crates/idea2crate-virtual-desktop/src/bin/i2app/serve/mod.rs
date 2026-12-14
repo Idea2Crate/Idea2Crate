@@ -1,9 +1,9 @@
-//! Host a desktop session or a standalone site over HTTP.
+//! Host a desktop session over HTTP.
 mod desktop;
 mod http;
 mod transport;
 
-use crate::{Result, cli::RunOptions, mounts, package, site};
+use crate::{Result, cli::RunOptions, mounts, package};
 
 pub(super) fn run(options: RunOptions) -> Result<()> {
     tokio::runtime::Builder::new_multi_thread()
@@ -14,7 +14,6 @@ pub(super) fn run(options: RunOptions) -> Result<()> {
 
 async fn run_apps(options: RunOptions) -> Result<()> {
     let transport = transport::Transport::from_options(&options)?;
-    let address = options.address(0);
     let single = options.apps.len() == 1;
     if !single
         && options
@@ -38,17 +37,10 @@ async fn run_apps(options: RunOptions) -> Result<()> {
     let mut development = Vec::new();
     for path in &options.apps {
         let open_error = |error| format!("could not open {}: {error}", path.display());
-        if package::is_installable(path).map_err(open_error)? {
-            packages.push(path.clone());
+        let bundle = package::open(path, &options.bindings, true).map_err(open_error)?;
+        if bundle.install.is_some() {
+            packages.push(bundle);
             continue;
-        }
-        let bundle = package::open_for_serve(path, &options.bindings).map_err(open_error)?;
-        if bundle.entry == package::SITE_INDEX {
-            if !single {
-                return Err("multiple apps require Web apps on the desktop".into());
-            }
-            let assets = site::assets(bundle, &files)?;
-            return http::serve(assets, files, address, transport).await;
         }
         development.push(desktop::GuestApp::development(
             development.len(),
@@ -63,11 +55,12 @@ async fn run_apps(options: RunOptions) -> Result<()> {
         8080
     };
     desktop::serve(
-        &packages,
+        packages,
         development,
         files,
         options.address(default_port),
         transport,
+        options.no_system_clipboard,
     )
     .await
 }

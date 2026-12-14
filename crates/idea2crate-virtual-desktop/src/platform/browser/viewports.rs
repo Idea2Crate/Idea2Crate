@@ -13,6 +13,7 @@ use crate::{BrowserSession, PointerSnapshot};
 pub(super) struct Viewports {
     windows: BTreeMap<ViewportId, Window>,
     events: BTreeMap<ViewportId, Vec<Event>>,
+    pasted: Vec<(ViewportId, Event)>,
     input: RawInput,
     position: Option<Pos2>,
     hover: Option<ViewportId>,
@@ -102,6 +103,7 @@ struct Window {
 #[derive(Default)]
 struct Output {
     drawing_child: bool,
+    root_title: Option<String>,
     pending: BTreeMap<ViewportId, ViewportOutput>,
     children: Vec<ChildOutput>,
     pointer: Option<PointerSnapshot>,
@@ -257,7 +259,13 @@ impl Viewports {
             push_event(input, &mut self.events, target, event);
         }
         if root_paste {
-            input.events.extend(sandbox.paste_event());
+            input
+                .events
+                .extend(super::host::request_paste(sandbox, ViewportId::ROOT));
+        }
+        for (target, event) in self.pasted.drain(..) {
+            let child = (target != ViewportId::ROOT).then_some(target);
+            push_event(input, &mut self.events, child, event);
         }
         for (&id, window) in &mut self.windows {
             window.info.focused = Some(input.focused && self.focus == Some(id));
@@ -406,7 +414,7 @@ impl Viewports {
             input.focused = focused;
             input.events = self.events.remove(&id).unwrap_or_default();
             if paste {
-                input.events.extend(sandbox.paste_event());
+                input.events.extend(super::host::request_paste(sandbox, id));
             }
             if !hovered {
                 input.dropped_files.clear();
@@ -533,6 +541,15 @@ impl Viewports {
         self.gesture
             .take_if(|(target, _)| !self.windows.contains_key(target));
     }
+
+    pub(super) fn paste_into(&mut self, viewport: u64, event: Event) {
+        if let Some(target) = std::iter::once(ViewportId::ROOT)
+            .chain(self.windows.keys().copied())
+            .find(|id| id.0.value() == viewport)
+        {
+            self.pasted.push((target, event));
+        }
+    }
 }
 
 impl Window {
@@ -633,6 +650,7 @@ impl egui::plugin::Plugin for Output {
                     match command {
                         ViewportCommand::Focus => self.focus_request = Some(FocusRequest::Root),
                         ViewportCommand::RequestPaste => self.root_paste = true,
+                        ViewportCommand::Title(title) => self.root_title = Some(title.clone()),
                         _ => return true,
                     }
                     ctx.request_repaint();
@@ -696,6 +714,11 @@ impl egui::plugin::Plugin for Output {
 pub(crate) fn drawing_child(ctx: &Context) -> bool {
     ctx.with_plugin::<Output, _>(|plugin| plugin.drawing_child)
         .unwrap_or(false)
+}
+
+pub(super) fn take_root_title(ctx: &Context) -> Option<String> {
+    ctx.with_plugin::<Output, _>(|plugin| plugin.root_title.take())
+        .flatten()
 }
 
 pub(crate) fn pointer(ctx: &Context) -> Option<PointerSnapshot> {

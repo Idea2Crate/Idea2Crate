@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/idea2crate-file-dialog",
+    "crates/idea2crate-ui",
     "crates/idea2crate-virtual-desktop",
     "crates/idea2crate-virtual-desktop-macros",
     "apps/system-settings",

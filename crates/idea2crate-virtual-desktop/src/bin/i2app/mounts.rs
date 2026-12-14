@@ -1,4 +1,7 @@
-use crate::{Result, asset::Assets};
+use crate::{
+    Result,
+    asset::{Asset, Assets},
+};
 use cap_fs_ext::{DirExt, FollowSymlinks, MetadataExt, OpenOptionsFollowExt, OpenOptionsSyncExt};
 use cap_std::{
     ambient_authority,
@@ -13,6 +16,7 @@ use std::{
 };
 
 pub const PREFIX: &str = "files/";
+pub const MANIFEST: &str = "mounts.json";
 
 pub type Files = BTreeMap<String, MountedFile>;
 
@@ -211,6 +215,18 @@ pub fn overlay(assets: &mut Assets, files: &Files) {
                 .next()
                 .is_some_and(|(path, _)| path.starts_with(&children)))
     });
+}
+
+pub fn manifest(assets: &Assets, files: &Files, namespace: &str) -> Result<Asset> {
+    let prefix = format!("{namespace}{PREFIX}");
+    let packaged = assets
+        .range(prefix.clone()..)
+        .map_while(|(name, asset)| Some((name.strip_prefix(&prefix)?, asset.len())));
+    let live = files
+        .range(prefix.clone()..)
+        .map_while(|(name, file)| Some((name.strip_prefix(&prefix)?, file)))
+        .filter_map(|(name, file)| Some((name, file.open_live().ok()?.metadata().ok()?.len())));
+    Ok(serde_json::to_vec(&packaged.chain(live).collect::<BTreeMap<_, _>>())?.into())
 }
 
 pub fn copy(assets: &mut Assets, mappings: &[FileMapping]) -> Result<()> {

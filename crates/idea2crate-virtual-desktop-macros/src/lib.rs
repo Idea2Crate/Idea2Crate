@@ -51,6 +51,25 @@ pub fn wasm_bindgen(args: TokenStream, input: TokenStream) -> TokenStream {
         > {
             ::#sandbox::__private::launch_from_page(input, #factory_name()).await
         }
+
+        #[cfg(target_arch = "wasm32")]
+        #[doc(hidden)]
+        #[::#sandbox::__private::wasm_bindgen::prelude::wasm_bindgen(
+            js_name = start_worker,
+            wasm_bindgen = ::#sandbox::__private::wasm_bindgen,
+            js_sys = ::#sandbox::__private::js_sys
+        )]
+        pub fn __idea2crate_virtual_desktop_worker(
+            canvas: ::#sandbox::__private::wasm_bindgen::JsValue,
+            title: ::std::string::String,
+            generation: u32,
+            observe_only: bool,
+        ) -> ::core::result::Result<
+            ::#sandbox::__private::WorkerApp,
+            ::#sandbox::__private::wasm_bindgen::JsValue,
+        > {
+            ::#sandbox::__private::WorkerApp::start(canvas, title, generation, observe_only, #factory_name())
+        }
     }
     .into()
 }

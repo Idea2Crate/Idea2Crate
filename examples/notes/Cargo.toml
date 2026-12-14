@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
 idea2crate-file-dialog = { path = "../../crates/idea2crate-file-dialog" }
+idea2crate-ui = { path = "../../crates/idea2crate-ui" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 idea2crate-virtual-desktop = { path = "../../crates/idea2crate-virtual-desktop", features = ["launcher"] }

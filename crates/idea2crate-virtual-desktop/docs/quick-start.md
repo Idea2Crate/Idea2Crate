@@ -6,14 +6,16 @@
 
 使用 Rust 1.95 或更新版本，配合 egui/eframe 0.37。
 标准启动器使用 eframe 的默认 `WebOptions`。保留 eframe 默认特性的应用在支持 WebGPU 的浏览器中使用 WGPU。
-网页字体回退沿用 eframe 的默认设置，缺失字形由浏览器用系统字体绘制。
+网页应用沿用 egui 的默认字体。缺失字形由浏览器用系统字体绘制，虚拟桌面的应用 Worker 也使用相同的回退方式。
 项目负责让共享 UI 可编译到 WASM，并适配截图、文件系统、全局快捷键等原生能力。
 
 ## 安装应用到虚拟桌面
 
-`run` 启动可安装应用的桌面。拖入 `.i2app` 或从 Desktop 菜单选择文件，
-查看版本、兼容性和权限后确认安装。手动安装的应用、主题和壁纸只用于当前桌面页面。
-刷新或新开页面时，桌面从当前启动清单重新加载预装应用。每次运行同一份包可用固定端口，
+`run` 在一个端口提供桌面和所有应用。通过 HTTPS 或回环地址打开桌面后，把可信的
+`.i2app` 拖进去，或从 Desktop 菜单选择文件，查看版本、兼容性和权限后确认安装。
+安装包留在浏览器里。手动安装的应用、主题和壁纸只用于当前桌面页面。
+用浏览器的刷新命令或新开页面时，桌面重新读取启动清单并下载本页所需的应用资源。
+同一页内重新打开应用时，浏览器可以复用 JS 和 WASM 缓存。
 同时测试多份构建可用 `-p 0` 分配空闲端口。
 新桌面默认使用潮汐壁纸。可在 System Settings 的 Appearance 中切换主题、壁纸预设或选择自己的图片。
 
@@ -55,8 +57,10 @@ wasm=target/wasm32-unknown-unknown/release
 各自打包安装。任务管理器可切换或结束应用。应用管理器可安装、替换和卸载普通应用，
 也包括由 `run` 指定的应用。卸载只作用于当前桌面，刷新后从本次启动配置重新加载。
 
-Notes 的打开与另存为对话框和 Files 的目录浏览共用 [egui 文件选择组件](../../idea2crate-file-dialog/)。
-两端都使用 `std::fs`。本地多应用桌面里的应用在同一页面共享 `/workspace` 下新建的文件。
+Notes 通过 [统一的文件选择接口](../../idea2crate-file-dialog/) 打开和另存为。
+虚拟桌面显示系统文件选择窗口，原生应用调用对应操作系统的对话框，独立导出的 Web 页面使用共用的 egui 对话框。
+应用用 `FileDialog::new` 发起选择，在每次绘制时通过 `show` 接收路径、取消或错误。选择完成后，应用使用 `std::fs` 读写文件。
+本地多应用桌面里的应用在同一页面共享 `/workspace` 下新建的文件。
 包内资源和命令行挂载保留各自的路径，同名的顶层挂载在当前应用内优先。
 例如在 Notes 中把文本另存到工作区，再从 Files 双击该文件即可交给 Notes 编辑。
 已有打开的文档会获得焦点，其他文档可以留在各自的窗口中。
@@ -65,7 +69,7 @@ Notes 的打开与另存为对话框和 Files 的目录浏览共用 [egui 文件
 刷新、关闭页面或另开标签页时，从空的共享层开始。
 单应用静态导出可使用该应用的内存文件系统。
 共享文件 I/O 使用普通的 Rust 工作线程。浏览器界面线程访问共享路径时返回 `WouldBlock`。
-其他 egui 应用可复用文件选择组件，从相同的标准文件接口读取文件。
+同一桌面页内重复打开应用会复用文件清单和图标。刷新页面会重新读取清单及实时挂载的文件大小。
 桌面图标、Dock、窗口菜单和时钟由宿主管理。普通应用沿用 `AppCreator`。
 安装预览、桌面和 Dock 共用通过 `pack --icon icon.png` 指定的包图标，文件上限为 512 KiB。
 建议使用带透明留白的正方形 PNG。更新已有应用的默认图标时，保持应用 ID 并重新打包，在桌面确认替换。
@@ -73,10 +77,9 @@ Notes 的打开与另存为对话框和 Files 的目录浏览共用 [egui 文件
 发送 `Icon(None)` 或关闭应用后，会恢复包图标；包未指定图标时显示应用首字母。
 应用首次请求截取整个虚拟桌面时，系统会要求授权。可在「系统设置 → 安全」里按应用修改权限。
 
-安装包格式 2 要求应用 ID、名称、应用版本和宿主接口要求。宿主兼容同主版本
-且不高于当前版本的接口要求。已有格式 1 和 `--site` 产物仍可用 `run` 运行。
-可安装桌面通过本地回环服务为每个运行中的应用提供独立地址；
-`export-site` 继续用于单应用的静态发布。
+可安装的包需要应用 ID、名称、应用版本和宿主接口要求。宿主兼容同主版本
+且不高于当前版本的接口要求。桌面的所有应用由同一个只读 HTTP 服务提供资源。
+`export-site` 用于单应用的静态发布。
 端口用 `-p` 或 `--port` 指定。安装桌面默认使用 8080，直接启动开发应用时默认选可用端口。
 
 ## 1. 运行完整示例
@@ -136,7 +139,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.1", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.1", features = ["launcher"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.2", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.2", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
@@ -151,8 +154,13 @@ fn create_app() -> eframe::AppCreator<'static> {
 }
 ```
 
-属性宏接收无参数、同步的工厂函数，导出页面调用的 `start()`。
-该入口使用标准 `#canvas` 和默认的 eframe WebOptions，每个 WASM 模块声明一次。
+属性宏接收无参数、同步的工厂函数，每个 WASM 模块声明一次。
+`i2app run` 在每个应用自己的 Web Worker 中调用宏生成的入口，并把桌面上的
+`<canvas>` 交给它绘制。浏览器需支持 OffscreenCanvas 和 Worker 中的 WebGL 2。
+用旧版宏构建的应用需要重新编译，已有 `.i2app` 包需要重新打包。
+独立导出的网页通过宏生成的 `start()` 使用 eframe 的网页启动器。
+应用使用自定义渲染时，虚拟桌面 Worker 当前只提供创建阶段的 Glow 上下文，
+每帧的 `eframe::Frame` 使用 eframe 的空构造。
 原生入口可把同一个 `create_app()` 交给 `eframe::run_native`，应用初始化共用同一条路径。
 沿用项目原生入口的 eframe 特性，例如 Linux 上使用的 `x11` 或 `wayland`。
 平台专属依赖和实现由宿主入口或适配层管理。
@@ -174,7 +182,7 @@ cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
 ```
 
 标准 eframe 接入使用 `wasm32-unknown-unknown`。打包时 CLI 检查 WASM 格式和
-生成的浏览器绑定是否导出 `start()`。Emscripten 产物传入生成的 JS 入口。
+生成的浏览器绑定是否导出 `start()`。
 
 用上一步查到的版本核对 `wasm-bindgen --version`，需要安装时将下面的
 `0.2.130` 换成应用解析到的版本：
@@ -226,9 +234,8 @@ i2app run target/my_app.i2app -p 8000 --bind ::1
 
 这个命令打印 `Serving HTTP on ::1 port 8000 (http://[::1]:8000/) ...`。
 端口 `0` 让系统分配空闲端口。默认监听 `127.0.0.1`，也可用 `localhost`、`::1` 或 `[::1]`。
-`pack --site` 打包的已有站点使用单应用预览。
 启动地址写到标准输出。请求日志写到标准错误，记录客户端 IP、服务端口、方法、路径和状态码。
-查询参数和应用关闭凭据不进入日志。
+查询参数不进入日志。打开和关闭已安装应用的窗口由浏览器处理。
 
 ### 从其他设备打开完整桌面
 
@@ -247,15 +254,15 @@ i2app run my_app.i2app --bind :: --host desktop.example.net \
   --tls-cert fullchain.pem --tls-key privkey.pem
 ```
 
-用其他设备打开 CLI 打印的 HTTPS 地址。桌面和各应用复用证书，每个应用使用独立的
-TCP 端口。网络需允许连接这些端口。选择你信任的网络，访问者能读取启动命令
-显式提供的包和挂载资源。将 TLS 私钥放在所有挂载目录之外。
+用其他设备打开 CLI 打印的 HTTPS 地址。桌面和各应用共用一个 TCP 端口。
+访问者能读取启动命令显式提供的包和挂载资源。应用与桌面同源，只运行可信的应用包，
+并将 TLS 私钥放在所有挂载目录之外。
 
 `run` 使用包索引按需读取 ZIP 条目，通过 HTTP 分段发送文件。它直接从源路径
 读取挂载文件。两者都支持 Range 请求。应用对挂载文件的更改留在当前桌面页面的写时
-复制层，刷新页面会丢弃。发布单应用静态示例时，使用 [`i2app export-site`](#导出到-github-pages)。
+复制层，刷新页面会丢弃。启动时读取应用包索引，更换包或挂载路径后需要重启 `run`。
+发布单应用静态示例时，使用 [`i2app export-site`](#导出到-github-pages)。
 请求只能读取启动时已登记的资源。实时挂载中的符号链接、硬链接和特殊文件会被拒绝。
-远程访问的信任边界和验证范围见 [安全报告](../../../docs/releases/1.0.0-alpha.1-security.md)。
 用 `i2app run --help` 或 `i2app pack --help` 查看各自的参数。
 
 ### 用 Cargo run 启动
@@ -327,10 +334,18 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
   /path/to/extracted/rust-src-1.99.0 target/share/i2app/sysroots
 ```
 
-宿主在调用应用的 `start()` 前，把资源作为只读快照装入应用自己的内存文件系统。应用可用
-`notes/draft.txt` 或 `/workspace/notes/draft.txt` 读写同一文件。首次修改挂载文件时，
-需要保留的字节复制到当前应用的内存副本。清空文件后覆盖写入时直接使用空副本。
-关闭并重新打开应用或刷新页面后，从原始资源重新初始化。服务器端的文件始终只读。
+新版线程标准库在启动应用前仅加载文件路径和大小。应用可用
+`notes/draft.txt` 或 `/workspace/notes/draft.txt` 访问同一文件。
+用 `std::fs` 首次读取时才下载内容。在虚拟桌面里，应用的界面线程和 Rust 工作线程都可读。
+例如，`File::seek` 后读取一段数据时，浏览器只请求该范围。目录、存在性和大小查询
+使用挂载清单。独立网页的浏览器主线程上的阻塞读取会返回 `WouldBlock`。
+虚拟桌面中，应用超过 1 秒未响应时，鼠标悬停在该应用的窗口上会显示等待光标，恢复响应后还原。
+静态托管忽略 Range 时，浏览器会接收完整响应并取出所需范围。
+
+首次修改挂载文件时，需要保留的字节复制到当前应用的内存副本。清空文件后覆盖写入时直接
+使用空副本。同一桌面中的应用共享其工作区，刷新页面会丢弃副本。服务器端的文件始终只读。
+使用旧标准库或 `--single-threaded` 构建的应用继续在启动时加载文件内容。
+启用按需读取需用新版线程标准库重新构建，应用代码沿用已有的 Rust 工作线程和文件接口。
 文件使用 UTF-8 路径，支持常规文件和目录操作，链接、文件锁和时间戳不受支持。
 
 ### 用 Rust 线程执行后台任务
@@ -338,10 +353,9 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
 配套标准库默认支持 `std::thread::spawn` 和 `std::thread::Builder::spawn`，调用时会启动 Web Worker。
 线程共享同一应用的 Wasm 内存和挂载文件系统。应用入口及业务代码沿用普通 Rust 写法。
 
-- 浏览器的 UI 线程不能等待未完成的任务。用通道的 `try_recv` 接收结果，或者在
-  `JoinHandle::is_finished` 返回 true 后调用 `join`。在 Worker 内可以等待另一个 Worker。
-- 在 Worker 内使用 `sleep`、`park`、阻塞接收和可能争用的锁。UI 线程只执行非阻塞操作，
-  需要等待子任务的 `thread::scope` 放在 Worker 内。DOM 操作留在 UI 线程。
+- 在虚拟桌面里，应用的界面也由 Worker 执行。耗时操作仍宜交给 Rust 工作线程，以保持该应用窗口响应。
+  独立网页的浏览器主线程上，用通道的 `try_recv` 接收结果，或者在
+  `JoinHandle::is_finished` 返回 true 后调用 `join`。
 - 线程构建使用共享内存和 `panic=abort`。Worker 启动失败或崩溃时，浏览器丢弃该应用实例，
   刷新页面可重新打开应用。
 - `i2app run` 自带浏览器隔离所需的 HTTP 响应头。`i2app export-site` 默认附带
@@ -355,58 +369,9 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
   对应标准库位于 `share/i2app/sysroots/<commit-hash>/`，
   可用上节的标准库构建命令加 `--single-threaded` 生成。
 
-### 实验性 Emscripten 加载
-
-CLI 支持接收兼容的 Emscripten 构建产物。模块用 `-sMODULARIZE -sEXPORT_ES6`
-导出工厂，使用 `-sFORCE_FILESYSTEM -sEXPORTED_RUNTIME_METHODS=FS` 保留并导出文件系统。
-应用入口沿用返回 `AppCreator` 的函数，由 Virtual Desktop 属性宏导出 `start()`。
-当前示例使用 `wasm32-unknown-unknown`。eframe 0.37 的 Glow 网页渲染器调用
-WebGL 构造函数，而 Glow 0.17 在 `wasm32-unknown-emscripten` 使用 GLES 后端。
-默认 WGPU 网页渲染器需要 `SurfaceTarget::Canvas`，wgpu 30 在标准 Web 目标上提供该接口。
-Emscripten 加载适用于已经能在该目标上构建的渲染配置。[wgpu 目标配置](https://docs.rs/crate/wgpu/30.0.1/source/build.rs)
-
-已有兼容产物时，传入其 `.js` 入口：
-
-```sh
-i2app pack build/app.js -c ./fixtures:assets \
-  --app-id org.example.app --name 'Example' --app-version 0.1.0 -o app.i2app
-i2app run app.i2app
-```
-
-生成的 `.js` 和 `.wasm` 放在同一目录。有 `wasm-bindgen` JS snippets 时，保留它们
-相对入口的目录。如果 Cargo 只在 `deps/` 下生成了 `snippets/`，就把 `deps/` 中同目录的
-`.js` 入口交给 CLI。回环地址上，直接运行 `.js` 会在桌面自动打开应用。
-带安装信息的 `.i2app` 可从桌面或 Dock 打开，也可拖入正在运行的桌面安装。
-开发时可用 `run build/app.js -m 源路径:逻辑路径` 临时挂载，或把入口交给 `export-site` 生成静态页面。
-
-Emscripten 的 `--preload-file` 生成同名 `.data` 时，将它留在 `.js` 旁边。
-CLI 在直接运行、打包和静态导出时自动保留该文件。若应用通过相对路径读取预装文件，
-链接时可用 `--preload-file assets@/workspace/assets` 将资源放在工作目录下。
-
-Virtual Desktop 启动时将挂载文件载入 Emscripten 的虚拟 `/workspace`，并将该目录设为
-工作目录。应用可以在构造时用 `std::fs` 读取例如 `assets/sample.txt`，
-写入保留在当前 Emscripten 运行实例中。Worker 单独初始化一个模块实例时会获得独立文件系统，
-即使它复用了同一个已编译的 WASM 模块。重新载入页面会重新构造文件系统，宿主文件保持原样。
-直接运行 `.js` 时，每次页面启动从原始路径读取，挂载内容在会话中作为快照使用。
-每次挂载的文件都会在应用启动前载入浏览器内存。
-
-### 打包已有应用页
-
-将已构建且包含 `index.html` 的公开网页目录交给 `pack --site`：
-
-```sh
-i2app pack --site dist -o target/my_app.i2app
-i2app run target/my_app.i2app
-```
-
-使用 `--site` 时须指定 `-o`。
-文件保留相对目录，并在 `/site/` 下运行。页面引用资源时使用相对路径。
-打包收录 HTML、CSS、JS、WASM、`.bin`、`.data`、JSON、字体、常用图片和文本，跳过隐藏文件和符号链接。
-打包和启动时都会检查 WASM 文件头，发现异常会指出文件路径。打包失败会保留已有输出。
-
 ### 导出到 GitHub Pages
 
-将 Cargo 生成的 WASM 直接交给 Virtual Desktop，即可得到带虚拟桌面的静态站点。
+将 Cargo 生成的 WASM 交给 Virtual Desktop，即可得到独立应用的静态站点。
 
 ```sh
 i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm -o target/desktop-site
@@ -420,7 +385,7 @@ i2app export-site target/my_app.i2app -o target/desktop-site
 
 从 WASM 或已有的 wasm-bindgen JS 导出时，可用 `--name` 生成带标题的公开演示页，
 并用 `--download` 提供 HTTPS 下载链接。`--link` 可重复，每次接受一个标签和一个 HTTPS URL 或本地公开文件。
-本地文件按文件名复制到 `site/`。可用 `英文|中文` 提供双语标签。
+本地文件按文件名复制到 `links/`。可用 `英文|中文` 提供双语标签。
 
 ```sh
 i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm \
@@ -431,19 +396,13 @@ i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm \
 
 `--wasm-bindgen-version VERSION` 可以校验原始 WASM 导出使用的绑定生成器版本。
 
-`export-site` 会带上包里的 WASM、JS 和嵌套模块。已有包含 `index.html` 的应用构建目录时，
-也可以直接传入该目录：
-
-```sh
-i2app export-site dist -o target/desktop-site
-```
+`export-site` 会带上包里的 WASM、JS 和嵌套模块。
 
 输出目录须为新目录或空目录。生成目录包含根 `index.html` 和 `.nojekyll`，资源路径适用于站点根目录和仓库子路径。
 用 GitHub Actions 部署时，将整个 `target/desktop-site/` 传给 `actions/upload-pages-artifact`，随后由部署任务调用 `actions/deploy-pages`。仓库管理 Pages 发布来源及部署权限。 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
-打开页面后桌面自动启动应用。自带 `index.html` 的应用页面及资源位于 `site/` 子目录。
-GitHub Pages 上首次打开时，导出的 Service Worker 会补充隔离响应头并自动重载一次，
-配套标准库构建的应用可直接使用 Rust 线程。
-各文件的用途、浏览器加载顺序及 Emscripten 挂载文件的关系见[静态站点产物](static-site.md)。
+浏览器直接在根 `index.html` 启动应用。GitHub Pages 上首次打开使用 Rust 线程的应用时，
+Service Worker 会补充隔离响应头并自动重载一次。
+各文件的用途和浏览器加载顺序见[静态站点产物](static-site.md)。
 
 ## 3. 接入现有项目时的配置
 
@@ -494,18 +453,17 @@ const app = new VirtualDesktopPage(page);
 await app.ready();
 await app.control('TextInput', 'Title').fill('Next idea');
 await app.control('Button', 'Save').click();
-await app.frame.waitForFunction(() =>
-  window.idea2crateVirtualDesktop.snapshot().controls.some(control => control.label === 'Saved: Next idea'));
+await app.waitForSnapshot(state => state.controls.some(control => control.label === 'Saved: Next idea'));
 ```
 
 `ready()` 自动连接虚拟桌面的应用窗口。页面刷新或重新打开窗口后，同一个客户端再次调用
-`ready()` 即可。自定义宿主可以显式传入 `{frame}`。
-客户端通过顶层页面发送鼠标和键盘输入，从应用 iframe 读取 egui 的状态。
+`ready()` 即可。当桌面有多个应用时，传入 `{canvas: selector}` 定位应用画布。
+客户端通过页面发送鼠标和键盘输入，通过应用画布读取 egui 状态。
 `ready()` 会区分首帧超时和应用报告的启动错误。
 自定义启动页可在 `#status` 上设置 `data-startup-error`，
 将失败阶段或诊断信息传给客户端。
 支持指针观测时，客户端会先移动鼠标并核对 egui 的悬停结果。控件被遮挡时会报错，鼠标不会按下。
-`fill()` 点击后还会确认目标文本控件获得焦点，再发送修改文字的按键。旧 WASM 仍可使用坐标操作和焦点检查。
+`fill()` 点击后还会确认目标文本控件获得焦点，再发送修改文字的按键。
 
 使用 `VirtualDesktopPage` 操作桌面图标、应用窗口和 egui 控件。
 关闭主窗口后，可以点击同名桌面图标恢复。
@@ -516,7 +474,14 @@ await app.frame.waitForFunction(() =>
 `{window: 'Project brief'}` 限定范围。输入通过浏览器鼠标和键盘发送，
 观察桥接没有业务数据修改方法；未启用的重置接口不会出现。
 
-标准文本复制／剪切／粘贴使用实例内存，不读取系统剪贴板。协议 v1 使用 egui 点；
+预装应用名称随浏览器语言显示中文或英文。右键点击桌面空白处可以打开文件管理器或系统设置，
+右键点击 Dock 空白处可以打开任务管理器、应用管理器或切换剪贴板连接。
+右键点击桌面或 Dock 上的应用图标可以打开、还原、最小化或关闭该应用。预装应用不可卸载。
+
+同一桌面页的应用共享文本和图片剪贴板。悬停在 Dock 右侧的剪贴板图标上可查看连接状态，
+点击图标或进入「系统设置 → 安全」可以切换连接。支持该接口的浏览器默认开启，使用系统剪贴板受浏览器权限限制。
+用 `i2app run --no-system-clipboard` 启动时，每个页面默认只使用自己的内存剪贴板，便于并行验证。
+控件坐标使用 egui 点；
 Canvas 不应有 CSS 变换或边框。`ready` 表示 egui 已产生输出，业务异步状态须另行等待。
 通用桌面用于开发阶段的快速回归。最终验收应在相应平台的虚拟机或实体机进行，
 验证应用实际使用的系统权限、窗口管理、全局快捷键、屏幕采集和系统剪贴板。
@@ -532,10 +497,10 @@ Canvas 不应有 CSS 变换或边框。`ready` 表示 egui 已产生输出，业
 导出的 `launch.mjs` 提供 `mount(start)`。启动回调将收到的参数对象传给宏生成的
 `start` 并返回 `WebApp`。Virtual Desktop 会在重置时再次调用该回调。
 停止或退出页面时会释放渲染器和桥接。自定义加载界面可传入 `{status: null}`。
-使用 `pack --site` 的应用可从自己的入口页通过 `../launch.mjs` 导入。
 
 生成的页面默认提供重置。Virtual Desktop 释放当前实例后再次调用同一个 `AppCreator`，
-新实例有独立的 egui 内存和虚拟剪贴板。应用重置保留同一桌面页面的共享文件，刷新整个桌面会重建会话。
+新实例有独立的 egui 内存。桌面中的应用重置会保留页面共享文件及剪贴板，刷新整个桌面会重建会话。
+独立网页重置时，新实例有自己的内存剪贴板。
 在启动地址加 `?observe` 可关闭重置。客户端的 `reset()` 会等待重置后的首帧。
 旧版接入中的 `enable_reset()`、`take_reset_request()` 和手写重置逻辑可一并删除。
 

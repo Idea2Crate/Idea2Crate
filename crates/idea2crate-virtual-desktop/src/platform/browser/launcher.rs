@@ -1,5 +1,5 @@
 //! Run the standard eframe App inside the shared browser desktop.
-use super::{AgentBridge, Reset, available_document, host::Hosted, viewports::Viewports};
+use super::{AgentBridge, Reset, available_document, viewports::Viewports};
 use crate::desktop::Desktop;
 use eframe::{App, Frame, egui};
 use std::{cell::RefCell, rc::Rc};
@@ -12,7 +12,6 @@ use web_sys::HtmlCanvasElement;
 pub struct WebApp {
     runner: eframe::WebRunner,
     bridge: Rc<RefCell<Option<AgentBridge>>>,
-    host: Rc<RefCell<Option<Hosted>>>,
 }
 
 #[wasm_bindgen]
@@ -21,7 +20,6 @@ impl WebApp {
     pub fn destroy(&self) {
         self.runner.destroy();
         self.bridge.borrow_mut().take();
-        self.host.borrow_mut().take();
     }
 
     pub fn has_panicked(&self) -> bool {
@@ -74,24 +72,13 @@ async fn launch_canvas(
     let app = WebApp {
         runner: eframe::WebRunner::new(),
         bridge: Rc::new(RefCell::new(None)),
-        host: Rc::new(RefCell::new(None)),
     };
     let bridge = app.bridge.clone();
-    let host = app.host.clone();
     app.runner
         .start(
             canvas,
             options,
             Box::new(move |cc| {
-                let viewports = Viewports::install(&cc.egui_ctx);
-                let desktop = Desktop::install(&cc.egui_ctx);
-                *host.borrow_mut() = Hosted::install(&document, &cc.egui_ctx, &desktop)
-                    .map_err(|error| format!("desktop host: {error:?}"))?;
-                let instance = app_creator(cc)?;
-                *bridge.borrow_mut() = Some(
-                    AgentBridge::install_for(&cc.egui_ctx, desktop.session(), reset)
-                        .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
-                );
                 let title = document
                     .query_selector("meta[name='application-name']")
                     .ok()
@@ -108,29 +95,53 @@ async fn launch_canvas(
                     };
                     Some((label, target))
                 });
-                Ok(Box::new(DesktopApp {
-                    instance,
-                    desktop,
-                    viewports,
-                    title,
-                    page_links,
-                }))
+                let mut app = DesktopApp::new(cc, app_creator, title, |_| {})?;
+                app.page_links = page_links;
+                *bridge.borrow_mut() = Some(
+                    AgentBridge::install_for(&cc.egui_ctx, app.desktop.session(), reset)
+                        .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
+                );
+                Ok(Box::new(app))
             }),
         )
         .await?;
     Ok(app)
 }
 
-struct DesktopApp {
+pub(super) struct DesktopApp {
     instance: Box<dyn App>,
-    desktop: Desktop,
-    viewports: Viewports,
+    pub(super) desktop: Desktop,
+    pub(super) viewports: Viewports,
     title: String,
     page_links: Option<(String, &'static str)>,
 }
 
+impl DesktopApp {
+    pub(super) fn new(
+        creation: &eframe::CreationContext<'_>,
+        app_creator: eframe::AppCreator<'static>,
+        title: String,
+        configure: impl FnOnce(&Desktop),
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        // Compose child viewports before the observer reads the finished frame.
+        let viewports = Viewports::install(&creation.egui_ctx);
+        let desktop = Desktop::install(&creation.egui_ctx);
+        configure(&desktop);
+        Ok(Self {
+            instance: app_creator(creation)?,
+            desktop,
+            viewports,
+            title,
+            page_links: None,
+        })
+    }
+}
+
 impl App for DesktopApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
+        if let Some(title) = super::viewports::take_root_title(ui.ctx()) {
+            self.title = title;
+        }
         self.desktop.show_workspace(ui, &self.title, |ui| {
             if let Some((label, target)) = &self.page_links {
                 egui::Panel::bottom("sandbox-page-links")
@@ -157,9 +168,6 @@ impl App for DesktopApp {
     }
 
     fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        if self.desktop.is_hosted() {
-            return [0.0; 4];
-        }
         self.instance.clear_color(visuals)
     }
 

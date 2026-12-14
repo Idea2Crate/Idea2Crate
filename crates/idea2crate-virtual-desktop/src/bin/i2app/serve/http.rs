@@ -9,7 +9,7 @@ use http_body_util::{BodyExt, Full, StreamBody, combinators::UnsyncBoxBody};
 use hyper::{
     Method, StatusCode,
     body::{Bytes, Frame, Incoming},
-    header,
+    header::{self, HeaderValue},
     server::conn::http1,
     service::service_fn,
 };
@@ -17,12 +17,12 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use percent_encoding::percent_decode_str;
 use std::{
     convert::Infallible,
-    future::{Future, pending},
+    future::Future,
     io::{self, Read, Seek, SeekFrom},
     net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     ops::Range,
     sync::Arc,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -36,8 +36,14 @@ const FILE_CHUNK_SIZE: u64 = 64 * 1024;
 pub type Request = hyper::Request<Incoming>;
 type Body = UnsyncBoxBody<Bytes, io::Error>;
 pub type Response = hyper::Response<Body>;
-#[derive(Clone, Copy)]
-pub(super) struct LocalAddress(pub SocketAddr);
+
+struct Resources {
+    assets: Assets,
+    files: mounts::Files,
+    // Resources indexed from a package keep the same bytes for this listener.
+    // A new listener may index a different package at the same URL.
+    etag: HeaderValue,
+}
 
 pub async fn serve(
     assets: Assets,
@@ -45,20 +51,50 @@ pub async fn serve(
     address: SocketAddr,
     transport: Transport,
 ) -> Result<()> {
-    let (listener, _) = listen(address, &transport).await?;
-    let resources = Arc::new((assets, files));
-    serve_requests(listener, &transport, pending(), move |request| {
+    let listener = listen(address, &transport).await?;
+    let revision = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let resources = Arc::new(Resources {
+        assets,
+        files,
+        etag: HeaderValue::from_str(&format!("\"{revision:x}\""))?,
+    });
+    let mut connections = JoinSet::new();
+    loop {
+        let (socket, peer) = tokio::select! {
+            connection = listener.accept() => connection?,
+            _ = connections.join_next(), if !connections.is_empty() => continue,
+        };
+        let local = socket.local_addr()?;
         let resources = resources.clone();
-        async move { respond(request, &resources.0, &resources.1).await }
-    })
-    .await?;
-    Ok(())
+        let host = transport.authority(local);
+        let tls = transport.tls.clone();
+        connections.spawn(async move {
+            let respond = move |request: Request| {
+                let resources = resources.clone();
+                let matches_host = request
+                    .headers()
+                    .get(header::HOST)
+                    .is_some_and(|value| value.as_bytes() == host.as_bytes());
+                async move {
+                    if matches_host {
+                        respond(request, resources).await
+                    } else {
+                        empty(StatusCode::FORBIDDEN)
+                    }
+                }
+            };
+            if let Some(tls) = tls {
+                if let Ok(Ok(stream)) = timeout(Duration::from_secs(10), tls.accept(socket)).await {
+                    serve_connection(stream, peer, local, respond).await;
+                }
+            } else {
+                serve_connection(socket, peer, local, respond).await;
+            }
+        });
+    }
 }
 
-pub(super) async fn listen(
-    address: SocketAddr,
-    transport: &Transport,
-) -> io::Result<(TcpListener, SocketAddr)> {
+async fn listen(address: SocketAddr, transport: &Transport) -> io::Result<TcpListener> {
     let listener = TcpListener::bind(address).await.map_err(|error| {
         let hint = if error.kind() == io::ErrorKind::AddrInUse {
             " Use --port 0 to pick a free port."
@@ -90,43 +126,7 @@ pub(super) async fn listen(
         transport.scheme(),
         transport.authority(url_address)
     );
-    Ok((listener, address))
-}
-
-pub(super) async fn serve_requests<F, Fut>(
-    listener: TcpListener,
-    transport: &Transport,
-    shutdown: impl Future<Output = ()>,
-    respond: F,
-) -> io::Result<()>
-where
-    F: Fn(Request) -> Fut + Clone + Send + 'static,
-    Fut: Future<Output = Response> + Send + 'static,
-{
-    tokio::pin!(shutdown);
-    let mut connections = JoinSet::new();
-    loop {
-        let (socket, peer) = tokio::select! {
-            () = &mut shutdown => break,
-            connection = listener.accept() => connection?,
-            _ = connections.join_next(), if !connections.is_empty() => continue,
-        };
-        let local = socket.local_addr()?;
-        let respond = respond.clone();
-        let tls = transport.tls.clone();
-        connections.spawn(async move {
-            if let Some(tls) = tls {
-                if let Ok(Ok(stream)) = timeout(Duration::from_secs(10), tls.accept(socket)).await {
-                    serve_connection(stream, peer, local, respond).await;
-                }
-            } else {
-                serve_connection(socket, peer, local, respond).await;
-            }
-        });
-    }
-    drop(listener);
-    connections.shutdown().await;
-    Ok(())
+    Ok(listener)
 }
 
 async fn serve_connection<F, Fut>(
@@ -139,16 +139,9 @@ async fn serve_connection<F, Fut>(
     Fut: Future<Output = Response> + Send + 'static,
 {
     let port = local.port();
-    let service = service_fn(move |mut request: Request| {
-        request.extensions_mut().insert(LocalAddress(local));
+    let service = service_fn(move |request: Request| {
         let method = request.method().clone();
-        let path = request.uri().path();
-        let path = if path.starts_with("/api/stop/") {
-            "/api/stop/[app]"
-        } else {
-            path
-        }
-        .to_owned();
+        let path = request.uri().path().to_owned();
         let response = respond(request);
         async move {
             let response = response.await;
@@ -166,7 +159,7 @@ async fn serve_connection<F, Fut>(
         .await;
 }
 
-pub(super) async fn respond(request: Request, assets: &Assets, files: &mounts::Files) -> Response {
+async fn respond(request: Request, resources: Arc<Resources>) -> Response {
     if request.method() != Method::GET && request.method() != Method::HEAD {
         return empty(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -187,24 +180,69 @@ pub(super) async fn respond(request: Request, assets: &Assets, files: &mounts::F
         }
         name
     };
+    let scoped = name
+        .strip_prefix("session/")
+        .and_then(|path| path.split_once('/'));
+    let (name, cacheable) = match scoped {
+        Some((session, app))
+            if session.len() == 32
+                && session.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && app.starts_with("apps/") =>
+        {
+            let resource = app.splitn(3, '/').nth(2).unwrap_or_default();
+            (
+                app,
+                matches!(resource, mounts::MANIFEST | "icon.png")
+                    || resource.starts_with(mounts::PREFIX)
+                    || matches!(resource.rsplit('.').next(), Some("js" | "mjs" | "wasm")),
+            )
+        }
+        _ => (name, false),
+    };
     let mime = mime_guess::from_path(name)
         .first_raw()
         .unwrap_or("application/octet-stream");
-    let asset = if let Some(asset) = assets.get(name) {
-        asset.clone()
+    let Resources {
+        assets,
+        files,
+        etag,
+    } = &*resources;
+    if let Some(namespace) = name.strip_suffix(mounts::MANIFEST)
+        && assets.contains_key(name)
+    {
+        let prefix = format!("{namespace}{}", mounts::PREFIX);
+        if files
+            .range(prefix.clone()..)
+            .next()
+            .is_some_and(|(name, _)| name.starts_with(&prefix))
+        {
+            let namespace = namespace.to_owned();
+            let resources = Arc::clone(&resources);
+            return match spawn_blocking(move || {
+                mounts::manifest(&resources.assets, &resources.files, &namespace)
+            })
+            .await
+            {
+                Ok(Ok(asset)) => send(&request, mime, asset, cacheable.then_some(etag)),
+                _ => empty(StatusCode::INTERNAL_SERVER_ERROR),
+            };
+        }
+    }
+    let (asset, etag) = if let Some(asset) = assets.get(name) {
+        (asset.clone(), cacheable.then_some(etag))
     } else if let Some(mounted) = files.get(name).cloned() {
         match spawn_blocking(move || Asset::file(mounted.open_live()?)).await {
-            Ok(Ok(asset)) => asset,
+            Ok(Ok(asset)) => (asset, None),
             Ok(Err(_)) => return empty(StatusCode::NOT_FOUND),
             Err(_) => return empty(StatusCode::INTERNAL_SERVER_ERROR),
         }
     } else {
         return empty(StatusCode::NOT_FOUND);
     };
-    send(&request, mime, asset)
+    send(&request, mime, asset, etag)
 }
 
-fn send(request: &Request, mime: &str, asset: Asset) -> Response {
+fn send(request: &Request, mime: &str, asset: Asset, etag: Option<&HeaderValue>) -> Response {
     let size = asset.len();
     let content_type = if mime.starts_with("text/") {
         format!("{mime}; charset=utf-8").into()
@@ -213,24 +251,36 @@ fn send(request: &Request, mime: &str, asset: Asset) -> Response {
     };
     let mut response = hyper::Response::builder()
         .header(header::CONTENT_TYPE, content_type.as_ref())
-        .header(header::CACHE_CONTROL, "no-store")
+        .header(
+            header::CACHE_CONTROL,
+            if etag.is_some() {
+                "private, max-age=86400, immutable"
+            } else {
+                "no-store"
+            },
+        )
         .header(header::ACCEPT_RANGES, "bytes")
         .header("cross-origin-opener-policy", "same-origin")
         .header("cross-origin-embedder-policy", "require-corp");
+    if let Some(etag) = etag {
+        response = response.header(header::ETAG, etag);
+    }
     if mime == "text/html" {
-        // The workspace and each application document have distinct loopback origins.
         response = response.header("cross-origin-resource-policy", "cross-origin");
     }
-    let range =
-        if request.method() == Method::GET && !request.headers().contains_key(header::IF_RANGE) {
-            request
-                .headers()
-                .get(header::RANGE)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| byte_range(value, size))
-        } else {
-            None
-        };
+    let headers = request.headers();
+    let range = if request.method() == Method::GET
+        && headers
+            .get(header::IF_RANGE)
+            .is_none_or(|validator| Some(validator) == etag)
+    {
+        headers
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| byte_range(value, size))
+    } else {
+        None
+    };
     let (status, range) = match range {
         Some(range) if range.is_empty() => {
             return response

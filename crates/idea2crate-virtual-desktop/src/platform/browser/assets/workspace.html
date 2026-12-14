@@ -2,73 +2,104 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Idea2Crate Virtual Desktop</title>
+<title data-text="desktopName"></title>
 <link rel="stylesheet" href="./workspace.css">
 <header>
   <div class="menus">
     <details>
-      <summary>Desktop</summary>
+      <summary data-text="desktop"></summary>
       <div class="menu">
-        <button id="pick" type="button">Install application…</button>
+        <button id="pick" type="button" data-text="installMenu"></button>
       </div>
     </details>
     <details id="active-menu" hidden>
       <summary id="active-name"></summary>
       <div class="menu">
         <div id="active-windows"></div>
-        <button id="minimize" type="button">Minimize</button>
-        <button id="close-app" type="button">Close application</button>
-        <button id="uninstall" type="button">Uninstall</button>
+        <button id="minimize" type="button" data-text="minimize"></button>
+        <button id="close-app" type="button" data-text="closeApplication"></button>
+        <button id="uninstall" type="button" data-text="uninstall"></button>
       </div>
     </details>
   </div>
-  <nav id="dock" aria-label="Dock"></nav>
-  <time id="clock"></time>
+  <nav id="dock" data-label="dock"></nav>
+  <div class="desktop-status">
+    <button id="system-clipboard" type="button" data-label="clipboard" aria-pressed="false" aria-describedby="clipboard-tip">
+      <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor"
+        stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+        <path d="M7 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2"/>
+        <rect x="7" y="2" width="6" height="4" rx="1"/>
+        <path d="M7 10h6m-6 4h6"/>
+      </svg>
+    </button>
+    <span id="clipboard-tip" role="tooltip"></span>
+    <time id="clock"></time>
+  </div>
 </header>
-<main id="desktop" aria-label="Desktop"{{AUTOSTART}}>
+<main id="desktop" data-label="desktop"{{AUTOSTART}}{{CLIPBOARD_MODE}}>
   <canvas id="wallpaper" aria-hidden="true"></canvas>
-  <div id="icons" aria-label="Desktop applications"></div>
-  <button id="version" type="button" data-version="{{VERSION}}" data-host-api="{{HOST_API}}">Desktop {{VERSION}}</button>
+  <div id="icons" data-label="desktopApplications"></div>
+  <button id="version" type="button" data-version="{{VERSION}}" data-host-api="{{HOST_API}}" data-text="desktopVersion" data-values="{{VERSION}}"></button>
   <p id="notice" role="status"></p>
 </main>
+<div id="context-menu" class="menu" popover="manual" role="menu"></div>
 <input id="package" type="file" accept=".i2app,application/zip" hidden>
 <dialog id="choose-package" aria-labelledby="choose-package-title">
   <form method="dialog">
-    <h1 id="choose-package-title">Install application</h1>
-    <p>Choose an .i2app package from your computer.</p>
+    <h1 id="choose-package-title" data-text="installTitle"></h1>
+    <p data-text="choosePackageHelp"></p>
     <div class="actions">
-      <button>Cancel</button>
-      <button id="choose-package-file">Choose package…</button>
+      <button data-text="cancel"></button>
+      <button id="choose-package-file" data-text="choosePackage"></button>
     </div>
   </form>
 </dialog>
 <dialog id="install" aria-labelledby="install-heading">
   <form method="dialog">
-    <h1 id="install-heading">Install application</h1>
+    <h1 id="install-heading" data-text="installTitle"></h1>
     <div id="install-icon"></div>
     <p id="install-name"></p>
     <p id="install-requirements"></p>
     <div class="actions">
-      <button>Cancel</button>
-      <button id="install-confirm" value="confirm">Install</button>
+      <button data-text="cancel"></button>
+      <button id="install-confirm" value="confirm" data-text="install"></button>
     </div>
   </form>
 </dialog>
-<dialog id="about">
+<dialog id="about" data-package-format="{{FORMAT}}">
   <form method="dialog">
-    <h1>Idea2Crate Virtual Desktop {{VERSION}}</h1>
-    <p>Installable package format {{FORMAT}} · Desktop API {{HOST_API}}</p>
-    <div class="actions"><button>Close</button></div>
+    <h1 data-text="desktopAbout" data-values="{{VERSION}}"></h1>
+    <p data-text="desktopDetails" data-values="{{FORMAT}}|{{HOST_API}}"></p>
+    <div class="actions"><button data-text="close"></button></div>
   </form>
 </dialog>
 <dialog id="capture-permission" aria-labelledby="capture-permission-title">
   <form method="dialog">
-    <h1 id="capture-permission-title">Allow screen capture?</h1>
+    <h1 id="capture-permission-title" data-text="captureTitle"></h1>
     <p id="capture-permission-message"></p>
-    <p>The app can see open windows and the wallpaper in this virtual desktop.</p>
+    <p data-text="captureHelp"></p>
     <div class="actions">
-      <button value="deny" autofocus>Don't Allow</button>
-      <button value="allow">Allow</button>
+      <button value="deny" autofocus data-text="deny"></button>
+      <button value="allow" data-text="allow"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="file-dialog" aria-labelledby="file-dialog-title">
+  <form>
+    <h1 id="file-dialog-title"></h1>
+    <div class="file-location">
+      <button type="button" id="file-up" data-label="parentFolder">↑</button>
+      <output id="file-path"></output>
+    </div>
+    <select id="file-entries" size="8" data-label="filesInFolder"></select>
+    <p id="file-info" role="status"></p>
+    <label id="file-name-field">
+      <span data-text="fileName"></span>
+      <input id="file-name" type="text" autocomplete="off">
+    </label>
+    <div class="actions">
+      <button type="button" id="file-cancel" data-text="cancel"></button>
+      <button type="submit" id="file-submit"></button>
     </div>
   </form>
 </dialog>
