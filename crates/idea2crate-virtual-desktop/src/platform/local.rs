@@ -1,7 +1,7 @@
 //! An isolated egui session has no enclosing window compositor.
-use crate::{BrowserSession, Clipboard, desktop::CapturedDesktop};
+pub(crate) use crate::desktop::capture_canvas as capture;
+use crate::{BrowserSession, Clipboard};
 use egui::Context;
-use std::sync::mpsc::SyncSender;
 
 #[derive(Default)]
 pub(crate) struct Surface {
@@ -18,9 +18,4 @@ pub(crate) fn drawing_child(_: &Context) -> bool {
 
 pub(crate) fn pointer(_: &Context) -> Option<crate::PointerSnapshot> {
     None
-}
-
-pub(crate) fn capture(ctx: &Context, sender: SyncSender<CapturedDesktop>) {
-    let desktop = crate::desktop::Desktop::attached(ctx);
-    crate::desktop::capture_canvas(ctx, desktop, sender);
 }

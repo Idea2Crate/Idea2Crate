@@ -24,13 +24,17 @@ pub(crate) fn write_clipboard(session: &BrowserSession, clipboard: Option<Clipbo
     state.surface.clipboard = clipboard;
 }
 
-pub(crate) fn capture(ctx: &Context, sender: SyncSender<CapturedDesktop>) {
-    let desktop = Desktop::attached(ctx);
+pub(crate) fn capture(
+    ctx: &Context,
+    desktop: Option<Desktop>,
+    sender: SyncSender<CapturedDesktop>,
+) -> Option<f64> {
     if desktop.as_ref().is_some_and(Desktop::is_hosted) {
+        // The workspace times permission and frame collection separately.
         crate::web::capture_workspace(ctx, sender);
-        return;
+        return None;
     }
-    crate::desktop::capture_canvas(ctx, desktop, sender);
+    crate::desktop::capture_canvas(ctx, desktop, sender)
 }
 
 pub(crate) fn window_edge(ctx: &Context) -> egui::Stroke {
