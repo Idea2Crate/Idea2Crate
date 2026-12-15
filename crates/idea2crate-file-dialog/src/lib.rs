@@ -1,5 +1,5 @@
 //! A file chooser for egui, using the desktop that hosts the application.
-use idea2crate_ui::{Text, tag};
+use idea2crate_ui::{ListColumns, Text, tag};
 use std::{
     ffi::OsString,
     fs, io,
@@ -112,90 +112,40 @@ pub fn directory_list(
     selected: Option<&Path>,
     max_height: f32,
 ) -> Option<(usize, bool)> {
-    let width = (ui.available_width() - ui.spacing().item_spacing.x * 2.0).max(0.0);
-    let columns = [width * 0.56, width * 0.23, width * 0.21];
-    let cell = |ui: &mut egui::Ui, index: usize, height, text: egui::RichText| {
-        let layout = if index == 2 {
-            egui::Layout::right_to_left(egui::Align::Center)
-        } else {
-            egui::Layout::left_to_right(egui::Align::Center)
-        };
-        ui.allocate_ui_with_layout(egui::vec2(columns[index], height), layout, |ui| {
-            ui.set_min_size(egui::vec2(columns[index], height));
-            ui.add(egui::Label::new(text).truncate());
-        });
-    };
-    egui::Frame::new()
-        .fill(ui.visuals().faint_bg_color)
-        .corner_radius(5)
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (index, name) in [Text::Name.get(), Text::Kind.get(), Text::Size.get()]
-                    .into_iter()
-                    .enumerate()
-                {
-                    cell(ui, index, 24.0, egui::RichText::new(name).weak());
-                }
-            });
-        });
+    let columns = ListColumns::header(ui, [0.56, 0.23, 0.21], [Text::Name, Text::Kind, Text::Size]);
     let mut clicked = None;
     egui::ScrollArea::vertical()
-        .max_height((max_height - 24.0 - ui.spacing().item_spacing.y).max(0.0))
+        .max_height(
+            (max_height - ListColumns::HEADER_HEIGHT - ui.spacing().item_spacing.y).max(0.0),
+        )
         .show(ui, |ui| {
             for (index, entry) in entries.iter().enumerate() {
                 let selected = selected == Some(entry.path.as_path());
-                let fill = if selected {
-                    ui.visuals().selection.bg_fill
+                let kind = if entry.directory {
+                    Text::Folder
                 } else {
-                    egui::Color32::TRANSPARENT
+                    Text::File
                 };
-                egui::Frame::new()
-                    .fill(fill)
-                    .corner_radius(5)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let icon_width = 16.0;
-                            let text_width =
-                                (columns[0] - icon_width - ui.spacing().item_spacing.x).max(0.0);
-                            let (icon, _) = ui.allocate_exact_size(
-                                egui::vec2(icon_width, 28.0),
-                                egui::Sense::hover(),
-                            );
-                            directory_icon(ui, icon.center(), entry.directory);
-                            let response = ui.add_sized(
-                                [text_width, 28.0],
-                                egui::Button::new((
-                                    entry.name.to_string_lossy(),
-                                    egui::Atom::grow(),
-                                ))
-                                .selected(selected)
-                                .frame(false)
-                                .wrap_mode(egui::TextWrapMode::Truncate),
-                            );
-                            let response =
-                                tag(&format!("entry:{}", entry.path.display()), response);
-                            if response.clicked() {
-                                clicked = Some((
-                                    index,
-                                    response.double_clicked() || response.triple_clicked(),
-                                ));
-                            }
-                            let kind = if entry.directory {
-                                Text::Folder.get()
-                            } else {
-                                Text::File.get()
-                            };
-                            let size = if entry.directory {
-                                "—".to_owned()
-                            } else if entry.size >= 1024 {
-                                format!("{:.1} KiB", entry.size as f64 / 1024.0)
-                            } else {
-                                format!("{} B", entry.size)
-                            };
-                            cell(ui, 1, 28.0, kind.into());
-                            cell(ui, 2, 28.0, size.into());
-                        });
-                    });
+                let size = if entry.directory {
+                    "—".to_owned()
+                } else if entry.size >= 1024 {
+                    format!("{:.1} KiB", entry.size as f64 / 1024.0)
+                } else {
+                    format!("{} B", entry.size)
+                };
+                let name = entry.name.to_string_lossy();
+                let response = columns.row(ui, 28.0, selected, [&name, kind.get(), &size], |ui| {
+                    let (icon, _) =
+                        ui.allocate_exact_size(egui::vec2(16.0, 28.0), egui::Sense::hover());
+                    directory_icon(ui, icon.center(), entry.directory);
+                });
+                let response = tag(&format!("entry:{}", entry.path.display()), response);
+                if response.clicked() {
+                    clicked = Some((
+                        index,
+                        response.double_clicked() || response.triple_clicked(),
+                    ));
+                }
             }
         });
     clicked
