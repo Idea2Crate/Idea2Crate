@@ -19,38 +19,38 @@ impl Desktop {
     pub(crate) fn visible_layers<T>(
         &self,
         ctx: &Context,
-        mut project: impl FnMut(Rect, Option<&WindowSnapshot>) -> Option<T>,
+        mut project: impl FnMut(Rect, Option<&WindowSnapshot>, bool) -> Option<T>,
     ) -> Vec<T> {
-        let state = self.sandbox.0.lock();
         let layers = ctx.memory(|memory| {
             memory
                 .layer_ids()
-                .filter_map(|layer| {
-                    if layer.order == egui::Order::Background || !memory.areas().is_visible(&layer)
-                    {
-                        return None;
-                    }
-                    // egui 0.37 reports a Window's accessibility node on the
-                    // Area's move response. The Area also supplies bounds for popups.
-                    let id = layer.id.with("move").value();
-                    let window = state.snapshot.windows.iter().find(|window| window.id == id);
-                    Some((layer, memory.area_rect(layer.id)?, window))
+                .filter(|layer| {
+                    layer.order != egui::Order::Background && memory.areas().is_visible(layer)
                 })
+                .map(|layer| (layer.id, memory.to_global.get(&layer).copied()))
                 .collect::<Vec<_>>()
         });
+        let state = self.sandbox.0.lock();
         layers
             .into_iter()
-            .filter_map(|(layer, rect, window)| {
-                let rect = ctx
-                    .layer_transform_to_global(layer)
-                    .map_or(rect, |transform| transform * rect);
-                project(rect, window)
+            .filter_map(|(id, transform)| {
+                let area = egui::AreaState::load(ctx, id)?;
+                let rect = area.rect();
+                let rect = transform.map_or(rect, |transform| transform * rect);
+                // egui 0.37 puts a Window's accessibility node on its Area's move response.
+                let window_id = id.with("move").value();
+                let window = state
+                    .snapshot
+                    .windows
+                    .iter()
+                    .find(|window| window.id == window_id);
+                project(rect, window, area.interactable)
             })
             .collect()
     }
 
     fn capture_window_rects(&self, ctx: &Context) -> Vec<Rect> {
-        self.visible_layers(ctx, |rect, window| window.map(|_| rect))
+        self.visible_layers(ctx, |rect, window, _| window.map(|_| rect))
     }
 }
 

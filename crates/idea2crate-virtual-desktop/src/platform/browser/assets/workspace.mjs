@@ -193,8 +193,8 @@ function applicationsChanged() {
 function activate(guest) {
   if (active !== guest.app.app_id || guest.surface.hidden) {
     const restored = guest.surface.hidden;
-    guest.surface.style.zIndex = String(++nextLayer);
-    guest.surface.hidden = false;
+    guest.surface.style.zIndex = guest.pointer.style.zIndex = String(++nextLayer);
+    guest.surface.hidden = guest.pointer.hidden = false;
     active = guest.app.app_id;
     renderMenu();
     if (restored) applicationsChanged();
@@ -228,15 +228,20 @@ function start(app, generation = 0) {
     surface.dataset.appId = app.app_id;
     surface.className = 'app-surface';
     if (autostart) surface.id = 'canvas';
-    const guest = {app, id, surface, layers: [], filesToOpen: []};
+    // A canvas clip controls both painting and hit testing. A separate pointer
+    // target lets other apps receive clicks through visible, passive layers.
+    const pointer = document.createElement('div');
+    pointer.className = 'app-pointer';
+    pointer.dataset.appId = app.app_id;
+    const guest = {app, id, surface, pointer, layers: [], filesToOpen: []};
     clip(guest);
     guest.timeout = setTimeout(() => {
       startupFailed(guest, t('appNoFrame', app.name));
     }, 15000);
     running.set(app.app_id, guest);
-    desktop.append(surface);
+    desktop.append(surface, pointer);
     guest.controller = startApp(surface, address, app, data => receiveGuest(guest, data), {
-      observe, generation, clipboard,
+      pointer, observe, generation, clipboard,
       reset: () => {
         if (running.get(app.app_id) !== guest) throw Error(t('appClosed'));
         close(app.app_id);
@@ -279,6 +284,7 @@ function close(id) {
   clearTimeout(guest.timeout);
   guest.controller.close();
   guest.surface.remove();
+  guest.pointer.remove();
   if (active === id) active = null;
   renderShortcuts();
   renderMenu();
@@ -286,10 +292,15 @@ function close(id) {
 }
 
 function clip(guest) {
-  const path = guest.layers.map(({rect: [left, top, right, bottom]}) =>
-    `M${left} ${top}H${right}V${bottom}H${left}Z`).join(' ');
-  guest.surface.style.clipPath = path ? `path("${path}")` : 'inset(50%)';
-  guest.surface.style.pointerEvents = path ? 'auto' : 'none';
+  const visible = [], interactive = [];
+  for (const {rect: [left, top, right, bottom], mouse_passthrough} of guest.layers) {
+    const path = `M${left} ${top}H${right}V${bottom}H${left}Z`;
+    visible.push(path);
+    if (!mouse_passthrough) interactive.push(path);
+  }
+  const region = paths => paths.length ? `path("${paths.join(' ')}")` : 'inset(50%)';
+  guest.surface.style.clipPath = region(visible);
+  guest.pointer.style.clipPath = region(interactive);
 }
 
 function validWallpaper(value) {
@@ -612,7 +623,7 @@ byId('version').onclick = () => byId('about').showModal();
 function minimize(id) {
   const guest = running.get(id);
   if (!guest) return;
-  guest.surface.hidden = true;
+  guest.surface.hidden = guest.pointer.hidden = true;
   if (active === id) active = null;
   renderMenu();
   applicationsChanged();
@@ -634,7 +645,7 @@ document.querySelector('.menus').addEventListener('click', event => {
 });
 
 function showContextMenu(event) {
-  if (event.defaultPrevented || event.target.closest('.app-surface')) return;
+  if (event.defaultPrevented || event.target.closest('.app-pointer')) return;
   event.preventDefault();
   for (const menu of document.querySelectorAll('.menus details[open]')) menu.open = false;
   const shortcut = event.target.closest('button[data-app-id]');

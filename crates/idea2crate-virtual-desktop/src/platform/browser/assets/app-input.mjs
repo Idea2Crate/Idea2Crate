@@ -2,7 +2,7 @@
 const modifiers = event => Number(event.ctrlKey) | (Number(event.metaKey) << 1) |
   (Number(event.shiftKey) << 2) | (Number(event.altKey) << 3);
 
-export function bindInput(canvas, send, activate, clipboard, signal) {
+export function bindInput(canvas, pointer, send, activate, clipboard, signal) {
   const text = document.createElement('textarea');
   text.className = 'app-ime';
   text.tabIndex = -1;
@@ -13,19 +13,19 @@ export function bindInput(canvas, send, activate, clipboard, signal) {
   let ime;
   function focus() { (ime ? text : canvas).focus({preventScroll: true}); }
   for (const kind of ['move', 'down', 'up', 'leave', 'cancel']) {
-    canvas.addEventListener('pointer' + kind, event => {
+    pointer.addEventListener('pointer' + kind, event => {
       if (kind === 'down') {
         activate();
         event.preventDefault();
         focus();
-        canvas.setPointerCapture(event.pointerId);
+        pointer.setPointerCapture(event.pointerId);
       }
       send({type: 'pointer', kind: kind === 'cancel' ? 'leave' : kind,
         x: event.offsetX, y: event.offsetY, button: event.button, modifiers: modifiers(event)});
     }, {signal});
   }
-  canvas.addEventListener('contextmenu', event => event.preventDefault(), {signal});
-  canvas.addEventListener('wheel', event => {
+  pointer.addEventListener('contextmenu', event => event.preventDefault(), {signal});
+  pointer.addEventListener('wheel', event => {
     event.preventDefault();
     send({type: 'wheel', x: -event.deltaX, y: -event.deltaY, mode: event.deltaMode, modifiers: modifiers(event)});
   }, {signal, passive: false});

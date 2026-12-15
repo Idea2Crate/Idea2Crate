@@ -48,6 +48,7 @@ impl egui::DroppedFile for WorkspaceFile {
 #[derive(Serialize)]
 pub(crate) struct DesktopLayer {
     pub(crate) rect: [f32; 4],
+    pub(crate) mouse_passthrough: bool,
     pub(crate) window: Option<String>,
     pub(crate) title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

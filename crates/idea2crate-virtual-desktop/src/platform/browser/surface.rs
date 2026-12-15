@@ -148,12 +148,13 @@ impl Desktop {
         let zoom = ctx.zoom_factor();
         let viewport = ctx.viewport_rect();
         let outline = window_edge(ctx).width;
-        self.visible_layers(ctx, |rect, window| {
+        self.visible_layers(ctx, |rect, window, interactable| {
             let clip = rect.expand(outline).intersect(viewport);
             let window_rect = rect.intersect(viewport);
             let window = window.filter(|_| window_rect.is_positive());
             clip.is_positive().then(|| crate::web::DesktopLayer {
                 rect: crate::observe::rect_array(clip * zoom),
+                mouse_passthrough: !interactable,
                 window: window.map(|window| window.id.to_string()),
                 title: window.map(|window| window.title.clone()),
                 window_rect: window.map(|_| crate::observe::rect_array(window_rect * zoom)),
