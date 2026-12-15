@@ -424,7 +424,7 @@ impl Viewports {
             let mut open = true;
             let mut shell = egui::Window::from_viewport(id, window.builder.clone())
                 .order(layer.order)
-                .frame(crate::desktop::window_frame(ctx))
+                .frame(super::surface::window_frame(ctx))
                 .collapsible(false)
                 .fade_in(false)
                 .fade_out(false)
@@ -462,7 +462,7 @@ impl Viewports {
                     ctx.layer_painter(layer).with_clip_rect(root).rect_stroke(
                         bounds,
                         0,
-                            crate::desktop::window_edge(ctx),
+                            super::surface::window_edge(ctx),
                         egui::StrokeKind::Outside,
                     );
                 }

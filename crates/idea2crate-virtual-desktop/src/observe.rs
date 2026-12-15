@@ -242,8 +242,7 @@ impl egui::plugin::Plugin for Observer {
         if let Some(clipboard) = clipboard {
             self.0.set_clipboard(Some(clipboard));
         }
-        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-        if crate::web::viewports::drawing_child(ctx) {
+        if platform::drawing_child(ctx) {
             return;
         }
         let mut state = self.0.0.lock();
@@ -343,31 +342,29 @@ impl egui::plugin::Plugin for Observer {
         state.snapshot.schema_version = PROTOCOL_VERSION;
         state.snapshot.pixels_per_point = ctx.pixels_per_point();
         state.snapshot.zoom_factor = ctx.zoom_factor();
-        state.snapshot.pointer = ctx
-            .input(|input| input.pointer.hover_pos())
-            .map(|position| {
-                let mut hovered = ctx.interaction_snapshot(|interaction| {
-                    interaction
-                        .hovered
-                        .iter()
-                        .map(|id| id.value().to_string())
-                        .collect::<Vec<_>>()
-                });
-                hovered.sort_unstable();
-                PointerSnapshot {
-                    position: [position.x, position.y],
-                    hovered,
-                }
-            });
-        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-        if let Some(pointer) = crate::web::viewports::pointer(ctx) {
-            state.snapshot.pointer = Some(pointer);
-        }
-        state.snapshot.clipboard_image_size = match &state.clipboard {
+        state.snapshot.pointer = platform::pointer(ctx).or_else(|| pointer_snapshot(ctx));
+        state.snapshot.clipboard_image_size = match &state.surface.clipboard {
             Some(Clipboard::Image(image)) => Some([image.width(), image.height()]),
             _ => None,
         };
-        state.snapshot.clipboard_has_text = matches!(state.clipboard, Some(Clipboard::Text(_)));
+        state.snapshot.clipboard_has_text =
+            matches!(state.surface.clipboard, Some(Clipboard::Text(_)));
         state.snapshot.ready = true;
     }
+}
+
+fn pointer_snapshot(ctx: &Context) -> Option<PointerSnapshot> {
+    let position = ctx.input(|input| input.pointer.hover_pos())?;
+    let mut hovered = ctx.interaction_snapshot(|interaction| {
+        interaction
+            .hovered
+            .iter()
+            .map(|id| id.value().to_string())
+            .collect::<Vec<_>>()
+    });
+    hovered.sort_unstable();
+    Some(PointerSnapshot {
+        position: [position.x, position.y],
+        hovered,
+    })
 }

@@ -6,7 +6,6 @@ use std::{
 use egui::{ColorImage, Context, Rect};
 
 use super::Desktop;
-use crate::BrowserSession;
 
 const READBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -45,12 +44,15 @@ pub fn request_capture(ctx: &Context) -> Result<CaptureRequest, CaptureError> {
         result,
         deadline: ctx.time() + READBACK_TIMEOUT.as_secs_f64(),
     };
-    let desktop = BrowserSession::attached(ctx).map(|sandbox| Desktop { sandbox });
-    #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-    if desktop.as_ref().is_some_and(Desktop::is_hosted) {
-        crate::web::capture_workspace(ctx, sender);
-        return Ok(request);
-    }
+    crate::platform::capture(ctx, sender);
+    Ok(request)
+}
+
+pub(crate) fn capture_canvas(
+    ctx: &Context,
+    desktop: Option<Desktop>,
+    sender: mpsc::SyncSender<CapturedDesktop>,
+) {
     let ctx_for_callback = ctx.clone();
     ctx.request_screenshot(move |pixels| {
         let windows = desktop.map_or_else(Vec::new, |desktop| {
@@ -60,7 +62,6 @@ pub fn request_capture(ctx: &Context) -> Result<CaptureRequest, CaptureError> {
             ctx_for_callback.request_repaint();
         }
     });
-    Ok(request)
 }
 
 impl CaptureRequest {

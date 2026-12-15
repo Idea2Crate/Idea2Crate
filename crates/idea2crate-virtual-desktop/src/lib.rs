@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 pub mod desktop;
 mod observe;
+mod platform;
 pub use observe::{Control, ControlRole, PointerSnapshot, Snapshot, WindowSnapshot};
 pub const PROTOCOL_VERSION: u32 = 2;
 /// Compatibility of the installed-app workspace protocol.
@@ -29,12 +30,8 @@ pub struct BrowserSession(Arc<egui::mutex::Mutex<State>>);
 
 #[derive(Default)]
 struct State {
-    clipboard: Option<Clipboard>,
+    surface: platform::Surface,
     snapshot: Snapshot,
-    #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-    hosted: bool,
-    #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-    main_window_hidden: bool,
     clipboard_events: Vec<egui::Event>,
 }
 
@@ -62,7 +59,7 @@ impl BrowserSession {
     /// Read this context's local test clipboard image without copying its pixels.
     /// Desktop apps receive shared clipboard data through standard egui paste events.
     pub fn image(&self) -> Option<Arc<ColorImage>> {
-        match &self.0.lock().clipboard {
+        match &self.0.lock().surface.clipboard {
             Some(Clipboard::Image(image)) => Some(image.clone()),
             _ => None,
         }
@@ -72,13 +69,13 @@ impl BrowserSession {
     }
     /// Read the text in this context's local test clipboard.
     pub fn text(&self) -> Option<String> {
-        match &self.0.lock().clipboard {
+        match &self.0.lock().surface.clipboard {
             Some(Clipboard::Text(text)) => Some(text.clone()),
             _ => None,
         }
     }
     fn paste_event(&self) -> Option<egui::Event> {
-        match self.0.lock().clipboard.as_ref()? {
+        match self.0.lock().surface.clipboard.as_ref()? {
             Clipboard::Image(image) => Some(egui::Event::PasteImage(image.clone())),
             Clipboard::Text(text) => Some(egui::Event::Paste(text.clone())),
         }
@@ -87,14 +84,7 @@ impl BrowserSession {
         self.set_clipboard(Some(Clipboard::Text(text)));
     }
     fn set_clipboard(&self, clipboard: Option<Clipboard>) {
-        let mut state = self.0.lock();
-        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-        if state.hosted {
-            drop(state);
-            let _ = web::host::write_clipboard(clipboard.as_ref());
-            return;
-        }
-        state.clipboard = clipboard;
+        platform::write_clipboard(self, clipboard);
     }
     pub fn snapshot(&self) -> Snapshot {
         self.0.lock().snapshot.clone()

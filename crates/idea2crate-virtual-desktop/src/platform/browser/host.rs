@@ -163,7 +163,7 @@ pub(super) fn request_paste(
     session: &BrowserSession,
     viewport: egui::ViewportId,
 ) -> Option<egui::Event> {
-    if !session.0.lock().hosted {
+    if !session.0.lock().surface.hosted {
         return session.paste_event();
     }
     let _ = post(

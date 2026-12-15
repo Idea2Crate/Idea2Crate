@@ -5,6 +5,7 @@ import {startApp} from './app-host.mjs';
 import {pickWallpaper} from './wallpaper.mjs';
 import {DesktopClipboard} from './clipboard.mjs';
 import {chooseFile, closeFileDialog} from './file-dialog.mjs';
+import {createWorkspaceCapture, readRgba, validRect} from './workspace-capture.mjs';
 
 translatePage();
 
@@ -18,7 +19,6 @@ const icons = byId('icons');
 const picker = byId('package');
 const installer = byId('install');
 const packageChooser = byId('choose-package');
-const captureDialog = byId('capture-permission');
 const activeMenu = byId('active-menu');
 const contextMenu = byId('context-menu');
 const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byId('version').dataset.hostApi);
@@ -28,7 +28,6 @@ const workspaceFiles = new WorkspaceFiles();
 const clipboard = new DesktopClipboard(!desktop.hasAttribute('data-no-system-clipboard'));
 const clipboardButton = byId('system-clipboard');
 const running = new Map();
-const capturePermissions = new WeakMap();
 const iconUrls = new Map();
 const defaultWallpaper = 'tide';
 const presets = new Map([
@@ -45,9 +44,9 @@ let desktopPaint;
 let appearance = 'system';
 const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
 let menuWindows;
-let captureSequence = 0;
-let capture = null;
-let captureRequester = null;
+const capture = createWorkspaceCapture({
+  desktop, backdrop, running, activeId: () => active, send, applicationsChanged,
+});
 
 function notice(message) {
   byId('notice').textContent = message;
@@ -133,14 +132,12 @@ function setGuestIcon(guest, {width, height, rgba}) {
   if (rgba === undefined) {
     guest.icon = undefined;
   } else {
-    const validSide = number => Number.isInteger(number) && number > 0 && number <= 512;
-    if (!validSide(width) || !validSide(height) ||
-        !(rgba instanceof Uint8Array) || rgba.length !== width * height * 4) return;
+    const image = readRgba(width, height, rgba, 512);
+    if (!image) return;
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
-    const pixels = new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.length);
-    canvas.getContext('2d').putImageData(new ImageData(pixels, width, height), 0, 0);
+    canvas.getContext('2d').putImageData(image, 0, 0);
     guest.icon = canvas.toDataURL('image/png');
   }
   for (const button of [...dock.children, ...icons.children]) {
@@ -275,9 +272,8 @@ async function openFile(path) {
 function close(id) {
   const guest = running.get(id);
   if (!guest) return;
-  if (captureRequester === guest) captureDialog.close();
+  capture.closeGuest(guest);
   closeFileDialog(id);
-  capture?.frames.get(guest.id)?.reject(Error(t('captureWindowClosed')));
   workspaceFiles.closeGuest(guest.id);
   running.delete(id);
   clearTimeout(guest.timeout);
@@ -492,15 +488,10 @@ async function desktopSetting(guest, action, value) {
       }
       if (value !== undefined) {
         const {app_id, permission} = JSON.parse(value);
-        const app = apps.get(app_id);
-        if (!app || !['ask', 'allow', 'deny'].includes(permission)) {
-          throw Error(t('captureInvalid'));
-        }
-        capturePermissions.set(app, permission);
-        applicationsChanged();
+        capture.setPermission(apps.get(app_id), permission);
       }
       return JSON.stringify([...apps.values()].map(app => ({
-        app_id: app.app_id, name: app.name, permission: capturePermissions.get(app) ?? 'ask',
+        app_id: app.app_id, name: app.name, permission: capture.permission(app),
       })));
     }
     case 'open': {
@@ -522,113 +513,6 @@ async function desktopSetting(guest, action, value) {
       return String(await uninstall(apps.get(value)));
     default:
       throw Error(t('unknownSettings'));
-  }
-}
-
-function captureFrame(guest, data) {
-  const receiver = capture?.id === data.id && capture.frames.get(guest.id);
-  if (!receiver) return;
-  const {width, height, pixels} = data;
-  if (!Number.isInteger(width) || !Number.isInteger(height) ||
-      width < 1 || height < 1 || width > 8192 || height > 8192 ||
-      !(pixels instanceof Uint8Array) || pixels.byteLength !== width * height * 4) {
-    receiver.reject(Error('A window returned an invalid capture.'));
-    return;
-  }
-  receiver.resolve({width, height, pixels});
-}
-
-const validRect = rect => Array.isArray(rect) && rect.length === 4 && rect.every(Number.isFinite);
-
-async function requestCapturePermission(requester) {
-  const previous = capturePermissions.get(requester.app);
-  if (previous === 'allow') return;
-  if (previous === 'deny') throw Error(t('captureBlocked'));
-  if (document.querySelector('dialog[open]')) throw Error(t('captureDialogOpen'));
-  captureRequester = requester;
-  captureDialog.returnValue = '';
-  captureDialog.dataset.appId = requester.app.app_id;
-  byId('capture-permission-message').textContent = t('captureRequest', requester.app.name);
-  captureDialog.showModal();
-  const timer = setTimeout(() => captureDialog.close(), 60_000);
-  try {
-    await new Promise(resolve => captureDialog.addEventListener('close', resolve, {once: true}));
-    const permission = captureDialog.returnValue;
-    if (running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
-      throw Error(t('captureFocusLost'));
-    }
-    if (permission === 'allow' || permission === 'deny') {
-      capturePermissions.set(requester.app, permission);
-      applicationsChanged();
-    }
-    if (permission !== 'allow') throw Error(t('captureDeclined'));
-  } finally {
-    clearTimeout(timer);
-    captureRequester = null;
-  }
-}
-
-async function captureWorkspace(requester) {
-  if (requester.app.app_id !== active) throw Error(t('captureFocus'));
-  if (capture || captureRequester) throw Error(t('captureInProgress'));
-  await requestCapturePermission(requester);
-  if (capture || running.get(requester.app.app_id) !== requester || requester.app.app_id !== active) {
-    throw Error(t('captureUnavailable'));
-  }
-  const id = String(++captureSequence);
-  const frames = new Map();
-  capture = {id, frames};
-  const guests = [...running.values()].filter(guest =>
-    !guest.surface.hidden && guest.layers.length)
-    .sort((left, right) => Number(left.surface.style.zIndex) - Number(right.surface.style.zIndex));
-  const visible = guests.map(guest => ({layers: guest.layers, guest}));
-  const cssWidth = desktop.clientWidth;
-  const cssHeight = desktop.clientHeight;
-  const width = Math.round(cssWidth * devicePixelRatio);
-  const height = Math.round(cssHeight * devicePixelRatio);
-  if (!width || !height || width > 8192 || height > 8192) {
-    capture = null;
-    throw Error(t('captureSize'));
-  }
-  let timer;
-  try {
-    const surface = new OffscreenCanvas(width, height);
-    const draw = surface.getContext('2d', {willReadFrequently: true});
-    draw.drawImage(backdrop, 0, 0, width, height);
-    const snapshots = visible.map(({guest}) => new Promise((resolve, reject) => {
-      frames.set(guest.id, {resolve, reject});
-      send(guest, {type: 'render-capture', id});
-    }));
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(Error(t('captureNoFrame'))), 3200);
-    });
-    const images = await Promise.race([Promise.all(snapshots), timeout]);
-    if (running.get(requester.app.app_id) !== requester || capturePermissions.get(requester.app) !== 'allow') {
-      throw Error(t('captureChanged'));
-    }
-    for (const [index, image] of images.entries()) {
-      const layer = new OffscreenCanvas(image.width, image.height);
-      const rgba = new Uint8ClampedArray(image.pixels.buffer, image.pixels.byteOffset, image.pixels.byteLength);
-      layer.getContext('2d').putImageData(new ImageData(rgba, image.width, image.height), 0, 0);
-      draw.save();
-      draw.beginPath();
-      for (const {rect: [left, top, right, bottom]} of visible[index].layers) {
-        draw.rect(left * width / cssWidth, top * height / cssHeight,
-          (right - left) * width / cssWidth, (bottom - top) * height / cssHeight);
-      }
-      draw.clip();
-      draw.drawImage(layer, 0, 0, width, height);
-      draw.restore();
-    }
-    const windows = visible.flatMap(({layers}) => layers.flatMap(layer => {
-      const rect = layer.window_rect ?? layer.rect;
-      return layer.window && validRect(rect) ? [rect] : [];
-    }));
-    const pixels = new Uint8Array(draw.getImageData(0, 0, width, height).data.buffer);
-    return {width, height, pixels, windows};
-  } finally {
-    clearTimeout(timer);
-    capture = null;
   }
 }
 
@@ -656,7 +540,7 @@ async function receiveGuest(guest, data) {
     const outcome = {type: `${type}-result`, id: data.id};
     try {
       if (type === 'settings') outcome.value = await desktopSetting(guest, data.action, data.value);
-      else if (type === 'capture') outcome.value = await captureWorkspace(guest);
+      else if (type === 'capture') outcome.value = await capture.captureWorkspace(guest);
       else {
         if (guest.app.app_id !== active) throw Error(t('fileDialogUnavailable'));
         outcome.value = await chooseFile(guest.app.app_id, data);
@@ -666,7 +550,7 @@ async function receiveGuest(guest, data) {
     }
     send(guest, outcome, type === 'capture' && outcome.value ? [outcome.value.pixels.buffer] : undefined);
   } else if (type === 'capture-frame') {
-    captureFrame(guest, data);
+    capture.receiveFrame(guest, data);
   }
 }
 

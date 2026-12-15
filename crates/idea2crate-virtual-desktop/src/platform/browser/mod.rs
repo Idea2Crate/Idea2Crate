@@ -21,6 +21,8 @@ pub use launcher::{WebApp, launch, launch_on};
 #[cfg(feature = "launcher")]
 pub(crate) mod startup;
 #[cfg(feature = "launcher")]
+pub(crate) mod surface;
+#[cfg(feature = "launcher")]
 pub(crate) mod viewports;
 #[cfg(feature = "launcher")]
 pub(crate) mod worker_app;

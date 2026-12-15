@@ -124,6 +124,10 @@ pub(super) async fn serve(
             embedded::WORKSPACE_STYLE.to_vec().into(),
         ),
         (
+            "workspace-capture.mjs".into(),
+            embedded::WORKSPACE_CAPTURE.to_vec().into(),
+        ),
+        (
             "workspace-files.mjs".into(),
             embedded::WORKSPACE_FILES.to_vec().into(),
         ),

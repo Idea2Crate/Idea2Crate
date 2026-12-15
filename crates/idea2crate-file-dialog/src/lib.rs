@@ -7,8 +7,7 @@ use std::{
     sync::{Arc, Mutex, mpsc},
 };
 
-#[cfg(target_arch = "wasm32")]
-mod browser;
+mod platform;
 
 /// Perform filesystem work outside the UI loop, including virtual desktop I/O.
 pub struct FileJob<T>(mpsc::Receiver<io::Result<T>>);
@@ -25,7 +24,7 @@ impl<T: Send + 'static> FileJob<T> {
         } else {
             viewport
         };
-        let repaint = repaint_after_job(ctx.clone(), viewport);
+        let repaint = platform::repaint_after_job(ctx.clone(), viewport);
         let task = Arc::new(Mutex::new(Some(move || {
             let _repaint = RepaintOnDrop(Some(repaint));
             // Drop the result sender before requesting repaint, including on unwind.
@@ -71,26 +70,6 @@ impl<F: FnOnce()> Drop for RepaintOnDrop<F> {
     }
 }
 
-fn repaint_after_job(
-    ctx: egui::Context,
-    viewport: egui::ViewportId,
-) -> impl FnOnce() + Send + 'static {
-    let repaint = move || ctx.request_repaint_of(viewport);
-    #[cfg(target_arch = "wasm32")]
-    {
-        // eframe's web repaint callback uses Window. Resume on the UI event
-        // loop when the worker drops the completion sender.
-        let (done, completed) = futures_channel::oneshot::channel::<()>();
-        wasm_bindgen_futures::spawn_local(async move {
-            let _ = completed.await;
-            repaint();
-        });
-        move || drop(done)
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    repaint
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Open,
@@ -103,60 +82,18 @@ pub enum Selection {
     Failed(io::Error),
 }
 
-pub struct FileDialog {
-    #[cfg(not(target_arch = "wasm32"))]
-    pending: Option<FileJob<Option<PathBuf>>>,
-    #[cfg(target_arch = "wasm32")]
-    browser: browser::Dialog,
-}
+pub struct FileDialog(platform::Dialog);
 
 impl FileDialog {
     /// Open a dialog for a file path. Call `show` until the selection is ready.
     pub fn new(ctx: &egui::Context, mode: Mode, directory: &Path) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let directory = directory.to_owned();
-            let pending = FileJob::start(ctx, ctx.viewport_id(), move || {
-                let dialog = rfd::FileDialog::new().set_directory(directory);
-                Ok(match mode {
-                    Mode::Open => dialog.pick_file(),
-                    Mode::Save => dialog.save_file(),
-                })
-            });
-            Self {
-                pending: Some(pending),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        Self {
-            browser: browser::Dialog::new(ctx, mode, directory),
-        }
+        Self(platform::Dialog::new(ctx, mode, directory))
     }
 
-    /// Render the standalone browser fallback or receive the desktop's selection.
-    pub fn show(&mut self, _ctx: &egui::Context) -> Option<Selection> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            match FileJob::take_result(&mut self.pending) {
-                Ok(result) => result.map(|path| path.map_or(Selection::Cancel, Selection::File)),
-                Err(error) => Some(Selection::Failed(error)),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        self.browser.show(_ctx)
+    /// Poll the same selection contract for both system and embedded dialogs.
+    pub fn show(&mut self, ctx: &egui::Context) -> Option<Selection> {
+        self.0.show(ctx)
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-struct EmbeddedDialog {
-    mode: Mode,
-    directory: PathBuf,
-    location: String,
-    entries: Vec<DirectoryEntry>,
-    selected: Option<PathBuf>,
-    name: String,
-    error: Option<String>,
-    reading: Option<FileJob<Directory>>,
 }
 
 pub type Directory = (PathBuf, Vec<DirectoryEntry>);
@@ -285,148 +222,6 @@ fn directory_icon(ui: &egui::Ui, center: egui::Pos2, folder: bool) {
         let stroke = egui::Stroke::new(1.0, color);
         painter.rect_stroke(page, 2, stroke, egui::StrokeKind::Inside);
         painter.hline(center.x - 2.5..=center.x + 2.5, center.y, stroke);
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl EmbeddedDialog {
-    fn new(ctx: &egui::Context, mode: Mode, directory: &Path) -> Self {
-        let mut dialog = Self {
-            mode,
-            directory: directory.to_owned(),
-            location: directory.display().to_string(),
-            entries: Vec::new(),
-            selected: None,
-            name: String::new(),
-            error: None,
-            reading: None,
-        };
-        dialog.browse(ctx, directory);
-        dialog
-    }
-
-    fn browse(&mut self, ctx: &egui::Context, directory: &Path) {
-        let directory = directory.to_owned();
-        self.reading = Some(FileJob::start(ctx, ctx.viewport_id(), move || {
-            read_directory(&directory)
-        }));
-    }
-
-    fn receive_directory(&mut self) {
-        match FileJob::take_result(&mut self.reading) {
-            Ok(Some((directory, entries))) => {
-                self.location = directory.display().to_string();
-                self.directory = directory;
-                self.entries = entries;
-                self.selected = None;
-                self.error = None;
-            }
-            Err(error) => {
-                self.error = Some(Text::CouldNotOpenFolder.with(error));
-            }
-            Ok(None) => {}
-        }
-    }
-
-    fn selected_file(&self) -> Option<PathBuf> {
-        if self.reading.is_some() {
-            return None;
-        }
-        match self.mode {
-            Mode::Open => self.selected.clone(),
-            Mode::Save => {
-                let name = Path::new(&self.name);
-                matches!(name.components().next(), Some(std::path::Component::Normal(value)) if value == name.as_os_str())
-                    .then(|| self.directory.join(name))
-            }
-        }
-    }
-
-    fn show(&mut self, ctx: &egui::Context) -> Option<Selection> {
-        self.receive_directory();
-        let title = if self.mode == Mode::Open {
-            Text::OpenFile
-        } else {
-            Text::SaveFile
-        };
-        let mut result = None;
-        let dialog = egui::Modal::new(egui::Id::unique("idea2crate-file-dialog")).show(ctx, |ui| {
-            ui.set_width((ctx.content_rect().width() - 32.0).clamp(120.0, 460.0));
-            ui.heading(title.get());
-            ui.horizontal(|ui| {
-                if ui
-                    .add_enabled(
-                        self.directory.parent().is_some(),
-                        egui::Button::new(Text::Up.get()),
-                    )
-                    .clicked()
-                    && let Some(parent) = self.directory.parent().map(Path::to_owned)
-                {
-                    self.browse(ctx, &parent);
-                }
-                let label = ui.label(Text::Folder.get());
-                let location = ui
-                    .text_edit_singleline(&mut self.location)
-                    .labelled_by(label.id);
-                if Text::Go.button(ui).clicked()
-                    || (location.lost_focus()
-                        && ui.input(|input| input.key_pressed(egui::Key::Enter)))
-                {
-                    self.browse(ctx, &PathBuf::from(&self.location));
-                }
-            });
-            ui.separator();
-            let list_height = (ctx.content_rect().height() - 240.0).clamp(64.0, 250.0);
-            if let Some((index, activate)) =
-                directory_list(ui, &self.entries, self.selected.as_deref(), list_height)
-                && self.reading.is_none()
-            {
-                let entry = &self.entries[index];
-                self.selected = Some(entry.path.clone());
-                if activate && entry.directory {
-                    self.browse(ctx, &entry.path.clone());
-                } else if !entry.directory && self.mode == Mode::Save {
-                    self.name = entry.name.to_string_lossy().into_owned();
-                } else if activate {
-                    result = Some(Selection::File(entry.path.clone()));
-                }
-            }
-            if self.mode == Mode::Save {
-                let label = ui.label(Text::FileName.get());
-                Text::FileName.tag(
-                    ui.text_edit_singleline(&mut self.name)
-                        .labelled_by(label.id),
-                );
-            }
-            if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            if self.reading.is_some() {
-                ui.weak(Text::LoadingFiles.get());
-            }
-            ui.horizontal(|ui| {
-                if Text::Cancel.button(ui).clicked() {
-                    result = Some(Selection::Cancel);
-                }
-                let selected_folder = self
-                    .entries
-                    .iter()
-                    .find(|entry| entry.directory && Some(&entry.path) == self.selected.as_ref());
-                let path = selected_folder
-                    .map(|entry| entry.path.clone())
-                    .or_else(|| self.selected_file());
-                if title.enabled_button(ui, path.is_some()).clicked()
-                    && let Some(path) = path
-                {
-                    if selected_folder.is_some() {
-                        self.browse(ctx, &path);
-                    } else {
-                        result = Some(Selection::File(path));
-                    }
-                }
-            });
-        });
-        result.or_else(|| dialog.should_close().then_some(Selection::Cancel))
     }
 }
 
