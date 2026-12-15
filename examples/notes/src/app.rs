@@ -272,11 +272,10 @@ impl Document {
                         let path = path.display().to_string();
                         ui.add_sized(
                             [ui.available_width() * 0.45, 0.0],
-                            egui::Label::new(egui::RichText::new(&path).weak())
+                            egui::Label::new(egui::RichText::new(path).weak())
                                 .halign(egui::Align::Min)
                                 .truncate(),
-                        )
-                        .on_hover_text(path);
+                        );
                     }
                     let status = if self.pending.is_some() {
                         Some(&Status::Text(Text::Working))

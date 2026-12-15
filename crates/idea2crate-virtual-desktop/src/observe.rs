@@ -39,6 +39,33 @@ pub struct WindowSnapshot {
     pub id: u64,
     pub title: String,
     pub bounds: [f32; 4],
+    #[serde(skip)]
+    pub(crate) layer: Option<egui::LayerId>,
+}
+
+impl WindowSnapshot {
+    // AccessKit names the widget. egui's completed root pass tells us which
+    // desktop layer owns it, even for a dialog with a custom widget ID.
+    fn link_layers(ctx: &Context, windows: &mut [Self]) {
+        if windows.is_empty() {
+            return;
+        }
+        windows.sort_unstable_by_key(|window| window.id);
+        ctx.viewport_for(egui::ViewportId::ROOT, |root| {
+            for (&layer, widgets) in root.prev_pass.widgets.layers() {
+                if layer.order == egui::Order::Background {
+                    continue;
+                }
+                if let Some(index) = widgets.iter().find_map(|widget| {
+                    windows
+                        .binary_search_by_key(&widget.id.accesskit_id().0, |w| w.id)
+                        .ok()
+                }) {
+                    windows[index].layer = Some(layer);
+                }
+            }
+        });
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -242,8 +269,7 @@ impl egui::plugin::Plugin for Observer {
         if let Some(clipboard) = clipboard {
             self.0.set_clipboard(Some(clipboard));
         }
-        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-        if crate::web::viewports::drawing_child(ctx) {
+        if platform::drawing_child(ctx) {
             return;
         }
         let mut state = self.0.0.lock();
@@ -326,6 +352,7 @@ impl egui::plugin::Plugin for Observer {
                     let bounds = node.bounds()?;
                     Some(WindowSnapshot {
                         id: id.0,
+                        layer: None,
                         title: node.label().unwrap_or_default().to_owned(),
                         bounds: [
                             bounds.x0 as f32,
@@ -336,38 +363,40 @@ impl egui::plugin::Plugin for Observer {
                     })
                 })
                 .collect();
+            WindowSnapshot::link_layers(ctx, &mut state.snapshot.windows);
         }
-        state.snapshot.windows.sort_by_key(|window| window.id);
         state.snapshot.bounds = rect_array(ctx.viewport_rect());
         state.snapshot.frame = ctx.cumulative_frame_nr();
         state.snapshot.schema_version = PROTOCOL_VERSION;
         state.snapshot.pixels_per_point = ctx.pixels_per_point();
         state.snapshot.zoom_factor = ctx.zoom_factor();
-        state.snapshot.pointer = ctx
-            .input(|input| input.pointer.hover_pos())
-            .map(|position| {
-                let mut hovered = ctx.interaction_snapshot(|interaction| {
-                    interaction
-                        .hovered
-                        .iter()
-                        .map(|id| id.value().to_string())
-                        .collect::<Vec<_>>()
-                });
-                hovered.sort_unstable();
-                PointerSnapshot {
-                    position: [position.x, position.y],
-                    hovered,
-                }
-            });
-        #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-        if let Some(pointer) = crate::web::viewports::pointer(ctx) {
-            state.snapshot.pointer = Some(pointer);
-        }
-        state.snapshot.clipboard_image_size = match &state.clipboard {
+        state.snapshot.pointer = platform::pointer(ctx)
+            .or_else(|| PointerSnapshot::read(ctx, ctx.viewport_id(), egui::Vec2::ZERO));
+        state.snapshot.clipboard_image_size = match &state.surface.clipboard {
             Some(Clipboard::Image(image)) => Some([image.width(), image.height()]),
             _ => None,
         };
-        state.snapshot.clipboard_has_text = matches!(state.clipboard, Some(Clipboard::Text(_)));
+        state.snapshot.clipboard_has_text =
+            matches!(state.surface.clipboard, Some(Clipboard::Text(_)));
         state.snapshot.ready = true;
+    }
+}
+
+impl PointerSnapshot {
+    pub(crate) fn read(ctx: &Context, id: egui::ViewportId, origin: egui::Vec2) -> Option<Self> {
+        ctx.viewport_for(id, |viewport| {
+            let position = viewport.input.pointer.hover_pos()? + origin;
+            let mut hovered = viewport
+                .interact_widgets
+                .hovered
+                .iter()
+                .map(|id| id.value().to_string())
+                .collect::<Vec<_>>();
+            hovered.sort_unstable();
+            Some(Self {
+                position: position.into(),
+                hovered,
+            })
+        })
     }
 }

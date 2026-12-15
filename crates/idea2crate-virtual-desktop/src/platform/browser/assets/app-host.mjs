@@ -15,7 +15,7 @@ const cursors = {
   ZoomIn: 'zoom-in', ZoomOut: 'zoom-out', Copy: 'copy', Alias: 'alias', Help: 'help',
 };
 
-export function startApp(canvas, address, app, receive, {observe, generation, reset, workspace, clipboard}) {
+export function startApp(canvas, address, app, receive, {pointer, observe, generation, reset, workspace, clipboard}) {
   const lifetime = new AbortController();
   const {signal} = lifetime;
   canvas.tabIndex = 0;
@@ -31,7 +31,7 @@ export function startApp(canvas, address, app, receive, {observe, generation, re
     const value = await clipboard.read(data);
     if (value !== null) send({type: 'paste', value, viewport});
   }
-  const input = bindInput(canvas, send, () => receive({type: 'activate'}), {
+  const input = bindInput(canvas, pointer, send, () => receive({type: 'activate'}), {
     connected: () => clipboard.connected,
     paste,
   }, signal);
@@ -43,7 +43,7 @@ export function startApp(canvas, address, app, receive, {observe, generation, re
   let probeTimer;
   function updateCursor() {
     const cursor = unresponsive ? 'wait' : appCursor;
-    if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
+    if (canvas.style.cursor !== cursor) canvas.style.cursor = pointer.style.cursor = cursor;
   }
   function resetProbe() {
     clearTimeout(probeTimer);

@@ -1,4 +1,7 @@
-//! Shared labels and accessibility identifiers for the bundled applications.
+//! Shared controls, labels and accessibility identifiers for the bundled applications.
+mod list;
+pub use list::ListColumns;
+
 use std::sync::OnceLock;
 
 fn chinese() -> bool {

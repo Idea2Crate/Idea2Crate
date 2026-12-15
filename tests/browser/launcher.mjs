@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {resolve, sep} from 'node:path';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {assertEmptyNote} from './controls.mjs';
 
 const cliFailure = process.env.CLI_FAILURE_URL;
 assert.ok(cliFailure, 'Run npm test to start the Virtual Desktop CLI with the JS module fixture');
@@ -34,7 +35,7 @@ try {
     const metadata = await (await fetch('version.json')).json();
     return new URL(metadata.entry, document.baseURI).href;
   });
-  assert.equal((await app.byKey('NoteText').read()).value, '');
+  await assertEmptyNote(app);
   assert.ok(!(await app.snapshot()).controls.some(control => control.key === 'Save'));
   await app.byKey('NoteText').fill('A reusable app');
   assert.equal((await app.byKey('NoteText').read()).value, 'A reusable app');
@@ -81,11 +82,10 @@ try {
     await reset;
   }, entry);
   await app.ready();
-  await app.waitForSnapshot(state => state.controls.some(
-    control => control.role === 'MultilineTextInput' && control.key === 'NoteText' && control.value === ''));
+  await assertEmptyNote(app);
   await app.byKey('NoteText').fill('Restarted');
   await app.reset();
-  assert.equal((await app.byKey('NoteText').read()).value, '');
+  await assertEmptyNote(app);
 
   assert.deepEqual(errors, []);
 
@@ -126,15 +126,14 @@ try {
   assert.deepEqual((await directApp.snapshot()).bounds.slice(2), [surface.width, surface.height],
     'the first frame uses the latest viewport size');
   await page.locator('#dock button[data-app-id="@0"]').waitFor();
-  assert.equal((await directApp.byKey('NoteText').read()).value, '');
+  await assertEmptyNote(directApp);
   await directApp.byKey('NoteText').fill('Browser-only draft');
   const isolatedPage = await browser.newPage();
   try {
     await isolatedPage.goto(rawWasm);
     const isolated = new VirtualDesktopPage(isolatedPage);
     await isolated.ready();
-    await isolated.waitForSnapshot(state => state.controls.some(control =>
-      control.role === 'MultilineTextInput' && control.value === ''));
+    await assertEmptyNote(isolated);
   } finally {
     await isolatedPage.close();
   }
@@ -162,13 +161,13 @@ try {
   const published = new VirtualDesktopPage(page);
   await page.goto(`${staticOrigin}${prefix}raw/`);
   await published.ready();
-  assert.equal((await published.byKey('NoteText').read()).value, '');
+  await assertEmptyNote(published);
   const notice = page.locator('#app-links a[href="./links/draft.txt"]');
   assert.equal(await notice.getAttribute('href'), './links/draft.txt');
   assert.equal(await notice.evaluate(async link => (await fetch(link.href)).text()), 'Edited live draft');
   await published.byKey('NoteText').fill('Temporary');
   await published.reset();
-  assert.equal((await published.byKey('NoteText').read()).value, '');
+  await assertEmptyNote(published);
   await modulePage.goto(`${staticOrigin}${prefix}modules/`);
   await assert.rejects(failedApp.ready(), /Virtual Desktop startup failed:.*fixture constructor failed/);
   // Retrying a failed constructor must not see a stale bridge or runner.

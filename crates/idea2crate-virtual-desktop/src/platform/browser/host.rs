@@ -48,6 +48,7 @@ impl egui::DroppedFile for WorkspaceFile {
 #[derive(Serialize)]
 pub(crate) struct DesktopLayer {
     pub(crate) rect: [f32; 4],
+    pub(crate) mouse_passthrough: bool,
     pub(crate) window: Option<String>,
     pub(crate) title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -62,14 +63,10 @@ fn value(object: &JsValue, key: &str) -> Option<String> {
 
 pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
     match value(data, "type").as_deref() {
-        Some("show") => {
-            super::viewports::focus_from_desktop(ctx, None);
-            desktop.show_main_window(ctx);
-        }
+        Some("show") => desktop.show_main_window(ctx),
         Some("focus") => {
             if let Some(id) = value(data, "window").and_then(|id| id.parse().ok()) {
-                super::viewports::focus_from_desktop(ctx, Some(id));
-                Desktop::activate_window(ctx, id);
+                desktop.activate_window(ctx, id);
             }
         }
         Some("applications-changed") => {
@@ -163,7 +160,7 @@ pub(super) fn request_paste(
     session: &BrowserSession,
     viewport: egui::ViewportId,
 ) -> Option<egui::Event> {
-    if !session.0.lock().hosted {
+    if !session.0.lock().surface.hosted {
         return session.paste_event();
     }
     let _ = post(

@@ -1,5 +1,5 @@
 use eframe::egui;
-use idea2crate_ui::{Text, tag};
+use idea2crate_ui::{ListColumns, Text, tag};
 use idea2crate_virtual_desktop::web::{DesktopSettings, DesktopTask, InstalledApplication};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::JsValue;
@@ -194,83 +194,30 @@ impl eframe::App for Manager {
                 if let Some(error) = &state.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                let width = (ui.available_width() - ui.spacing().item_spacing.x * 2.0).max(0.0);
-                let columns = [width * 0.52, width * 0.27, width * 0.21];
-                let cell = |ui: &mut egui::Ui, index: usize, height, text: egui::RichText| {
-                    let layout = if index == 2 {
-                        egui::Layout::right_to_left(egui::Align::Center)
-                    } else {
-                        egui::Layout::left_to_right(egui::Align::Center)
-                    };
-                    ui.allocate_ui_with_layout(egui::vec2(columns[index], height), layout, |ui| {
-                        ui.set_min_size(egui::vec2(columns[index], height));
-                        ui.add(egui::Label::new(text).truncate());
-                    });
+                let titles = if self.installed {
+                    [Text::Application, Text::Source, Text::Version]
+                } else {
+                    [Text::Application, Text::Status, Text::Windows]
                 };
-                let header = |ui: &mut egui::Ui| {
-                    ui.horizontal(|ui| {
-                        for (index, label) in [
-                            Text::Application.get(),
-                            if self.installed {
-                                Text::Source.get()
-                            } else {
-                                Text::Status.get()
-                            },
-                            if self.installed {
-                                Text::Version.get()
-                            } else {
-                                Text::Windows.get()
-                            },
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        {
-                            cell(ui, index, 24.0, egui::RichText::new(label).weak());
-                        }
-                    });
-                };
-                egui::Frame::new()
-                    .fill(ui.visuals().faint_bg_color)
-                    .corner_radius(5)
-                    .show(ui, header);
+                let columns = ListColumns::header(ui, [0.52, 0.27, 0.21], titles);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let mut row =
                             |ui: &mut egui::Ui, id: &str, name: &str, detail: &str, value: &str| {
                                 let selected = self.selected.as_deref() == Some(id);
-                                let fill = if selected {
-                                    ui.visuals().selection.bg_fill
-                                } else {
-                                    egui::Color32::TRANSPARENT
-                                };
-                                egui::Frame::new()
-                                    .fill(fill)
-                                    .corner_radius(5)
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            let response = tag(
-                                                id,
-                                                ui.add_sized(
-                                                    [columns[0], 30.0],
-                                                    egui::Button::new((name, egui::Atom::grow()))
-                                                        .wrap_mode(egui::TextWrapMode::Truncate)
-                                                        .frame(false)
-                                                        .selected(selected),
-                                                ),
-                                            );
-                                            if response.clicked() && !selected {
-                                                self.selected = Some(id.to_owned());
-                                                // The action bar was drawn before the list.
-                                                ui.ctx().request_repaint();
-                                            }
-                                            if response.double_clicked() && !state.busy {
-                                                action = Some(Action::Launch(id.to_owned()));
-                                            }
-                                            cell(ui, 1, 30.0, detail.into());
-                                            cell(ui, 2, 30.0, value.into());
-                                        });
-                                    });
+                                let response = tag(
+                                    id,
+                                    columns.row(ui, 30.0, selected, [name, detail, value], |_| {}),
+                                );
+                                if response.clicked() && !selected {
+                                    self.selected = Some(id.to_owned());
+                                    // The action bar was drawn before the list.
+                                    ui.ctx().request_repaint();
+                                }
+                                if response.double_clicked() && !state.busy {
+                                    action = Some(Action::Launch(id.to_owned()));
+                                }
                             };
                         for app in &state.apps {
                             row(

@@ -128,8 +128,7 @@ impl eframe::App for Files {
                     .inner_margin(egui::Margin::symmetric(8, 4))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.add(egui::Label::new(egui::RichText::new(&path).weak()).truncate())
-                            .on_hover_text(&path);
+                        ui.add(egui::Label::new(egui::RichText::new(path).weak()).truncate());
                     });
             });
         let selected = self

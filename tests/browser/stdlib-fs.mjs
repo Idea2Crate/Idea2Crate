@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {extname, join, resolve, sep} from 'node:path';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {waitForControl} from './controls.mjs';
 import {testServers} from './servers.mjs';
 
 const [cli, wasm] = process.argv.slice(2).map(path => resolve(path));
@@ -68,15 +69,8 @@ async function checkDraft(page, url, original, releaseRead) {
   }
 }
 
-async function waitForControl(app, key, value) {
-  await app.waitForSnapshot((state, [key, value]) => state.controls
-    .some(control => control.key === key && !control.disabled
-      && (value === null || control.value === value)), [key, value ?? null]);
-  await app.settle();
-}
-
 async function chooseDraft(app, file, fromRoot = false) {
-  await app.byKey('OpenMore').click();
+  await (await waitForControl(app, 'OpenMore')).click();
   const folder = '/workspace/notes';
   const dialog = app.page.locator('#file-dialog');
   if (await dialog.count()) {

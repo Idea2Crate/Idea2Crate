@@ -1,4 +1,7 @@
-use super::{EmbeddedDialog, Mode, Selection, read_directory, repaint_after_job};
+mod embedded;
+
+use crate::{Mode, Selection, read_directory};
+use embedded::EmbeddedDialog;
 use js_sys::{Array, Function, Promise, Reflect};
 use std::{
     io,
@@ -8,7 +11,7 @@ use std::{
 use wasm_bindgen::{JsCast, prelude::*};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
-pub(super) enum Dialog {
+pub(crate) enum Dialog {
     Desktop(mpsc::Receiver<Selection>),
     Standalone(EmbeddedDialog),
 }
@@ -80,4 +83,19 @@ fn list_directory(path: String) -> Result<JsValue, JsValue> {
         ));
     }
     Ok(Array::of2(&JsValue::from_str(&directory.to_string_lossy()), &files).into())
+}
+
+pub(crate) fn repaint_after_job(
+    ctx: egui::Context,
+    viewport: egui::ViewportId,
+) -> impl FnOnce() + Send + 'static {
+    let repaint = move || ctx.request_repaint_of(viewport);
+    // eframe's web repaint callback uses Window. Resume on the UI event
+    // loop when the worker drops the completion sender.
+    let (done, completed) = futures_channel::oneshot::channel::<()>();
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = completed.await;
+        repaint();
+    });
+    move || drop(done)
 }

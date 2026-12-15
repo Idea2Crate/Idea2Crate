@@ -1,5 +1,6 @@
 //! Browser automation observes state and sends normal DOM mouse/keyboard input.
-use super::*;
+use crate::{BrowserSession, PROTOCOL_VERSION};
+use egui::Context;
 use wasm_bindgen::{JsCast, prelude::*};
 type ClipboardHandler = Closure<dyn Fn(web_sys::ClipboardEvent)>;
 
@@ -20,6 +21,8 @@ pub use host::{
 pub use launcher::{WebApp, launch, launch_on};
 #[cfg(feature = "launcher")]
 pub(crate) mod startup;
+#[cfg(feature = "launcher")]
+pub(crate) mod surface;
 #[cfg(feature = "launcher")]
 pub(crate) mod viewports;
 #[cfg(feature = "launcher")]

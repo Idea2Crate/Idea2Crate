@@ -117,10 +117,17 @@ Virtual Desktop 将标准 `show_viewport_deferred` 的子窗口显示在同一�
 `with_decorations(false)` 可创建没有标题栏的窗口，Virtual Desktop 在内容区外绘制细边框。
 应用里的拖动、缩放和激活控件可发送标准 `ViewportCommand::StartDrag`、`BeginResize` 和 `Focus`。
 `show_viewport_immediate` 使用 egui 的嵌入窗口。依赖系统窗口命令的行为仍需要在原生平台验收。
+应用可以通过 `ctx.os()` 和 `ctx.format_shortcut()` 显示浏览器所在系统的快捷键。
+按键位置固定的快捷键可从 `egui::Event::Key` 读取 `physical_key.unwrap_or(key)`，避免 Shift 改变字符后匹配失败。
 原生系统菜单、菜单栏状态项或托盘图标如果需要下游宿主为 Virtual Desktop 单独适配或注册，
 该能力就不纳入 Virtual Desktop 支持范围，仍在对应原生平台验证。
-`Context::request_screenshot()` 截取当前 egui 视口。跨应用桌面截图还需要合成桌面画面和窗口边界，
-目前是宿主的独立能力，需要单独评估，不能用视口截图替代。
+需要在父窗口外显示提示时，用 `X11WindowType::Tooltip` 创建延迟视口，指定位置和尺寸，
+设置 `with_active(false)` 和 `with_mouse_passthrough(true)`，让鼠标继续操作下方窗口。
+
+用 `Context::request_screenshot()` 截取当前 egui 视口。跨应用截图需要单独评估。
+确实需要壁纸、其他应用和窗口边界时，用 `desktop::request_capture(ctx)` 发起请求，
+每帧调用请求的 `poll(ctx)` 直到返回结果。
+虚拟桌面分别限制授权等待时间和取帧时间。独立运行时，接口回退到当前画布，取帧超时为 5 秒。
 应用用传给 `App::ui` 的 `Ui` 布局主窗口内容。需要桌面坐标时，可读取
 `Context::viewport_rect()`。独立网页用标准 `application-name` 元信息提供窗口名称。
 可安装应用使用包内的名称和图标。

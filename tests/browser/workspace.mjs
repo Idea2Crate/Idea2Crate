@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {waitForControl} from './controls.mjs';
 
 const appIds = {
   notes: 'org.idea2crate.notes',
@@ -75,14 +76,8 @@ try {
   }
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
 
-  async function enabled(app, key) {
-    await app.waitForSnapshot(state => state.controls.some(control =>
-      control.key === key && !control.disabled));
-    return app.byKey(key);
-  }
-
   async function select(app, key) {
-    await (await enabled(app, key)).click();
+    await (await waitForControl(app, key)).click();
     await app.waitForSnapshot(state => state.controls.some(control =>
       control.key === key && control.checked));
   }
@@ -148,10 +143,10 @@ try {
   const settingsApp = await open(appIds.settings);
   assert.equal(new URL(await notesApp.address()).origin, new URL(url).origin);
   assert.equal(new URL(await settingsApp.address()).origin, new URL(url).origin);
-  await enabled(settingsApp, 'Tide');
-  await (await enabled(settingsApp, 'Moss')).click();
+  await waitForControl(settingsApp, 'Tide');
+  await (await waitForControl(settingsApp, 'Moss')).click();
   await page.waitForFunction(() => document.querySelector('#desktop').dataset.wallpaper === 'moss');
-  await (await enabled(settingsApp, 'Dark')).click();
+  await (await waitForControl(settingsApp, 'Dark')).click();
   await page.waitForFunction(() => document.documentElement.dataset.appearance === 'dark');
   assert.equal((await notesApp.byKey('NoteText').read()).value, 'Still running');
 
@@ -168,7 +163,7 @@ try {
     const pixels = document.querySelector('#wallpaper').getContext('2d').getImageData(0, 0, 1, 1).data;
     return pixels.every((channel, index) => channel === color[index]);
   }, color);
-  const chooseButton = await enabled(settingsApp, 'ChooseImage');
+  const chooseButton = await waitForControl(settingsApp, 'ChooseImage');
   const chooseImage = page.waitForEvent('filechooser');
   await chooseButton.click();
   const picker = page.locator('#wallpaper-picker');
@@ -229,7 +224,7 @@ try {
   const first = await open(appIds.devNotes);
   const second = await open(appIds.settings);
   assert.notEqual(new URL(await first.address()).pathname, new URL(await second.address()).pathname);
-  const firstText = await enabled(first, 'NoteText');
+  const firstText = await waitForControl(first, 'NoteText');
   assert.equal((await firstText.read()).value, '');
   const manager = await open(appIds.manager);
   await select(manager, appIds.manager);
@@ -284,13 +279,13 @@ try {
   await page.waitForFunction(() => document.querySelector('#system-clipboard').getAttribute('aria-pressed') === 'false');
 
   const source = await open(appIds.notes);
-  const sourceText = await enabled(source, 'NoteText');
+  const sourceText = await waitForControl(source, 'NoteText');
   await sourceText.fill('Copied between APPs');
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('ControlOrMeta+c');
   await source.waitForSnapshot(state => state.clipboard_has_text);
   const target = await open(appIds.other);
-  const targetText = await enabled(target, 'NoteText');
+  const targetText = await waitForControl(target, 'NoteText');
   await targetText.fill('');
   await page.keyboard.press('ControlOrMeta+v');
   await target.waitForSnapshot(state => state.controls.some(control => control.value === 'Copied between APPs'));

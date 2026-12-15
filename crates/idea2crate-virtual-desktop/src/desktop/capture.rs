@@ -6,7 +6,6 @@ use std::{
 use egui::{ColorImage, Context, Rect};
 
 use super::Desktop;
-use crate::BrowserSession;
 
 const READBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -23,11 +22,11 @@ pub struct CapturedDesktop {
     pub windows: Vec<Rect>,
 }
 
-/// One eframe canvas readback. Dropping the request discards late frames.
+/// One canvas or workspace capture. Dropping the request discards late frames.
 #[must_use]
 pub struct CaptureRequest {
     result: mpsc::Receiver<CapturedDesktop>,
-    deadline: f64,
+    canvas_deadline: Option<f64>,
 }
 
 /// Request a desktop capture when hosted, or a canvas screenshot otherwise.
@@ -41,16 +40,17 @@ pub fn request_capture(ctx: &Context) -> Result<CaptureRequest, CaptureError> {
     })?;
 
     let (sender, result) = mpsc::sync_channel(1);
-    let request = CaptureRequest {
+    Ok(CaptureRequest {
         result,
-        deadline: ctx.time() + READBACK_TIMEOUT.as_secs_f64(),
-    };
-    let desktop = BrowserSession::attached(ctx).map(|sandbox| Desktop { sandbox });
-    #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-    if desktop.as_ref().is_some_and(Desktop::is_hosted) {
-        crate::web::capture_workspace(ctx, sender);
-        return Ok(request);
-    }
+        canvas_deadline: crate::platform::capture(ctx, Desktop::attached(ctx), sender),
+    })
+}
+
+pub(crate) fn capture_canvas(
+    ctx: &Context,
+    desktop: Option<Desktop>,
+    sender: mpsc::SyncSender<CapturedDesktop>,
+) -> Option<f64> {
     let ctx_for_callback = ctx.clone();
     ctx.request_screenshot(move |pixels| {
         let windows = desktop.map_or_else(Vec::new, |desktop| {
@@ -60,20 +60,27 @@ pub fn request_capture(ctx: &Context) -> Result<CaptureRequest, CaptureError> {
             ctx_for_callback.request_repaint();
         }
     });
-    Ok(request)
+    Some(ctx.time() + READBACK_TIMEOUT.as_secs_f64())
 }
 
 impl CaptureRequest {
     /// Poll once per UI pass. A completed result must be consumed only once.
     pub fn poll(&self, ctx: &Context) -> Option<Result<CapturedDesktop, CaptureError>> {
-        let remaining = self.deadline - ctx.time();
+        let remaining = self.canvas_deadline.map(|deadline| deadline - ctx.time());
+        if remaining.is_some_and(|seconds| !seconds.is_finite() || seconds <= 0.0) {
+            return Some(Err(CaptureError::ReadbackFailed));
+        }
         let capture = match self.result.try_recv() {
-            Ok(capture) if remaining > 0.0 => capture,
-            Err(mpsc::TryRecvError::Empty) if remaining > 0.0 => {
-                ctx.request_repaint_after(Duration::from_secs_f64(remaining));
+            Ok(capture) => capture,
+            Err(mpsc::TryRecvError::Empty) => {
+                if let Some(seconds) = remaining {
+                    ctx.request_repaint_after(Duration::from_secs_f64(seconds));
+                }
                 return None;
             }
-            _ => return Some(Err(CaptureError::ReadbackFailed)),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Some(Err(CaptureError::ReadbackFailed));
+            }
         };
         let limit = ctx.input(|input| input.max_texture_side);
         let [width, height] = [capture.pixels.width(), capture.pixels.height()];

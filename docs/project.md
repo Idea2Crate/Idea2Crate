@@ -13,7 +13,8 @@ central policy service. Repository setup skills are explicitly invoked.
 - `crates/idea2crate-virtual-desktop-macros/`: the launcher attribute that exports the browser
   entry from an eframe App factory.
 - `crates/idea2crate-file-dialog/`: a shared Open/Save interface and directory
-  listing backed by `std::fs`.
+  listing backed by `std::fs`. Its `src/platform/` adapters own native and browser
+  choosers and wake the right viewport when a file job completes.
 - `crates/idea2crate-ui/`: shared localized labels and accessibility identifiers
   for bundled Rust apps. The browser shell keeps its labels in `i18n.mjs`.
 - `examples/notes/`: a plain-text editor that shares its UI, file picker and
@@ -51,9 +52,12 @@ Paths in this table start at `crates/idea2crate-virtual-desktop/`.
 | Path | Ownership |
 | --- | --- |
 | [`src/observe.rs`](../crates/idea2crate-virtual-desktop/src/observe.rs), [`src/desktop.rs`](../crates/idea2crate-virtual-desktop/src/desktop.rs) | Shared egui observations, session state and desktop operations. |
-| [`src/platform/browser/`](../crates/idea2crate-virtual-desktop/src/platform/browser/) | Browser launcher, bridge and viewport handling. The crate exposes browser APIs through `web`. |
+| [`src/platform/`](../crates/idea2crate-virtual-desktop/src/platform/) | Selects local or browser handling for capture, clipboard writes and pointer input. The local backend reads the egui canvas. |
+| [`src/platform/browser/`](../crates/idea2crate-virtual-desktop/src/platform/browser/) | Browser launcher, bridge, viewport handling and window composition. The crate exposes browser APIs through `web`. |
 | [`src/platform/browser/assets/`](../crates/idea2crate-virtual-desktop/src/platform/browser/assets/), [`src/platform/browser/sysroot/`](../crates/idea2crate-virtual-desktop/src/platform/browser/sysroot/) | Shipped HTML and JavaScript, plus the Wasm implementations behind Rust's `std::fs` and `std::thread`. The supported build script is [`sysroot/build.py`](../crates/idea2crate-virtual-desktop/sysroot/build.py). |
 | [`src/bin/i2app/`](../crates/idea2crate-virtual-desktop/src/bin/i2app/) | CLI dispatch and shared assets. `package/` builds and reads bundles, `serve/` serves the desktop and its apps on one HTTP listener, and `site/` exports standalone app pages. |
+
+`workspace-capture.mjs` owns capture permissions, frame collection and composition for each workspace. It shares RGBA validation with guest icons.
 
 The CLI maps browser source assets to public paths such as `/client.mjs` and
 `/launch.mjs`. Keep these URLs and linked JS module paths stable when moving sources.
@@ -121,6 +125,12 @@ cross-app file opening, Notes windows, vertical resizing, tab isolation, refresh
 and the absence of HTTP file writes.
 Desktop windows and standalone pages reuse the same App factory, observation
 protocol and viewport rendering.
+
+Use egui deferred viewports for overlays. The host honors
+`ViewportBuilder::with_mouse_passthrough` and `ViewportCommand::MousePassthrough`.
+An `X11WindowType::Tooltip` viewport with explicit position and size is presented
+as a tooltip on the desktop, outside the owner's clip. Set `with_active(false)`
+and enable pointer passthrough for a non-interactive hint.
 Build and run commands live in the crate's [quick start](../crates/idea2crate-virtual-desktop/docs/quick-start.md).
 Keep the browser library independent of consumers, including their manifests,
 native services and build commands. Dependents select their own compatible egui

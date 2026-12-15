@@ -8,6 +8,8 @@ pub(super) const LOCAL_APP_WORKER: &[u8] =
 pub(super) const WORKSPACE_HTML: &str =
     include_str!("../../platform/browser/assets/workspace.html");
 pub(super) const WORKSPACE: &[u8] = include_bytes!("../../platform/browser/assets/workspace.mjs");
+pub(super) const WORKSPACE_CAPTURE: &[u8] =
+    include_bytes!("../../platform/browser/assets/workspace-capture.mjs");
 pub(super) const WORKSPACE_FILES: &[u8] =
     include_bytes!("../../platform/browser/assets/workspace-files.mjs");
 pub(super) const FILE_DIALOG: &[u8] =

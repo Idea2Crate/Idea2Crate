@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {waitForControl} from './controls.mjs';
 
 const appIds = {
   notes: 'org.idea2crate.notes',
@@ -21,11 +22,6 @@ async function open(page, id) {
   await app.ready();
   await app.waitForSnapshot(state => state.windows.length > 0);
   return app;
-}
-
-async function waitControl(app, key) {
-  await app.waitForSnapshot((state, key) => state.controls.some(control => control.key === key && !control.disabled), key);
-  return app.byKey(key);
 }
 
 async function stretch(page, app, points) {
@@ -82,7 +78,7 @@ try {
   await notes.byKey('SaveAs').click();
   await picker.locator('#file-name').fill(filename);
   await picker.locator('#file-submit').click();
-  await waitControl(notes, 'Saved');
+  await waitForControl(notes, 'Saved');
   await notes.waitForSnapshot((state, [rootId, filename]) =>
     state.windows.some(window => window.id === rootId && window.title.startsWith(filename)), [rootId, filename]);
   await notes.byKey('New', {windowId: rootId}).click();
@@ -98,10 +94,10 @@ try {
     await page.mouse.click(canvas.x + right - 13, canvas.y + top + 13);
   };
   await closeSecond();
-  await (await waitControl(notes, 'Cancel')).click();
+  await (await waitForControl(notes, 'Cancel')).click();
   assert.equal((await second.read()).value, 'Separate document');
   await closeSecond();
-  await (await waitControl(notes, 'Discard')).click();
+  await (await waitForControl(notes, 'Discard')).click();
   await notes.waitForSnapshot((state, id) => !state.windows.some(window => window.id === id), secondId);
   assert.equal((await text.read()).value, contents);
   await page.locator('#active-name').click();
@@ -110,8 +106,8 @@ try {
 
   const files = await open(page, appIds.files);
   assert.equal(new URL(await files.address()).origin, new URL(url).origin);
-  await (await waitControl(files, `entry:/workspace/${filename}`)).click();
-  await (await waitControl(files, 'Open')).click();
+  await (await waitForControl(files, `entry:/workspace/${filename}`)).click();
+  await (await waitForControl(files, 'Open')).click();
   const editor = notes;
   await editor.ready();
   await editor.waitForSnapshot((state, contents) => state.controls.some(control => control.role === 'MultilineTextInput' && control.value === contents), contents);
@@ -119,7 +115,7 @@ try {
     state.windows.some(window => window.title.startsWith(filename)), filename);
   assert.ok((await files.snapshot()).windows.length > 0);
   await open(page, appIds.files);
-  const sample = await (await waitControl(files, `entry:/workspace/${'example.txt'}`)).read();
+  const sample = await (await waitForControl(files, `entry:/workspace/${'example.txt'}`)).read();
   const {x, y} = await files.surface().boundingBox();
   const zoom = (await files.snapshot()).zoom_factor;
   const filePoint = [x + (sample.bounds[0] + sample.bounds[2]) / 2 * zoom,
@@ -134,7 +130,7 @@ try {
 
   async function expectEmpty(page) {
     const files = await open(page, appIds.files);
-    await waitControl(files, 'Refresh');
+    await waitForControl(files, 'Refresh');
     assert.ok((await files.snapshot()).controls.every(control => control.key !== `entry:/workspace/${filename}`));
   }
   const otherPage = await context.newPage();

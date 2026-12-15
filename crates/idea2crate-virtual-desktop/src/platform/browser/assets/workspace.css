@@ -82,7 +82,9 @@ details[open] > summary, summary:hover { background: #273754; }
   content: ''; position: absolute; bottom: 2px; left: calc(50% - 2px);
   width: 4px; height: 3px; background: #b8d1ff; border-radius: 2px;
 }
-.app-surface { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.app-surface, .app-pointer { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; }
+.app-surface { pointer-events: none; }
+.app-pointer { touch-action: none; }
 /* Minimizing a window must not report a zero-sized desktop to its Worker. */
 .app-surface[hidden] { display: block; visibility: hidden; }
 canvas.app-surface:focus { outline: none; }
