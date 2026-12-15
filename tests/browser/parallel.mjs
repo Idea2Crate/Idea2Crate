@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
+import {assertEmptyNote} from './controls.mjs';
 
 const base = process.env.VIRTUAL_DESKTOP_URL;
 assert.ok(base, 'Run npm test to start Notes');
@@ -18,7 +19,7 @@ async function open(scale = 1, query = '') {
   await app.ready();
   assert.equal(await app.page.evaluate(() => crossOriginIsolated), true,
     'the desktop can use shared memory');
-  await app.settle();
+  await assertEmptyNote(app);
   return app;
 }
 
@@ -49,7 +50,7 @@ try {
     previousGeneration);
   await Promise.all([earlier, resetting.reset()]);
   assert.equal((await resetting.snapshot()).generation, previousGeneration + 2);
-  assert.equal((await noteText(resetting).read()).value, '');
+  await assertEmptyNote(resetting);
   assert.equal((await resetting.snapshot()).clipboard_has_text, true, 'reset leaves the page clipboard intact');
   assert.equal((await noteText(apps[1]).read()).value, 'worker-1');
   assert.equal((await noteText(apps[2]).read()).value, 'worker-2');
