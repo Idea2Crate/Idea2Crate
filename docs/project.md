@@ -125,6 +125,12 @@ cross-app file opening, Notes windows, vertical resizing, tab isolation, refresh
 and the absence of HTTP file writes.
 Desktop windows and standalone pages reuse the same App factory, observation
 protocol and viewport rendering.
+
+Use egui deferred viewports for overlays. The host honors
+`ViewportBuilder::with_mouse_passthrough` and `ViewportCommand::MousePassthrough`.
+An `X11WindowType::Tooltip` viewport with explicit position and size is presented
+as a tooltip on the desktop, outside the owner's clip. Set `with_active(false)`
+and enable pointer passthrough for a non-interactive hint.
 Build and run commands live in the crate's [quick start](../crates/idea2crate-virtual-desktop/docs/quick-start.md).
 Keep the browser library independent of consumers, including their manifests,
 native services and build commands. Dependents select their own compatible egui

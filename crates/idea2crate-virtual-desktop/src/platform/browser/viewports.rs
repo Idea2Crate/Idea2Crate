@@ -277,9 +277,9 @@ impl Viewports {
 
     fn hit(&self, ctx: &Context, point: Pos2) -> Option<ViewportId> {
         let layer = ctx.layer_id_at(point)?;
-        self.windows
-            .iter()
-            .find_map(|(&id, window)| (window.layer(id) == layer).then_some(id))
+        self.windows.iter().find_map(|(&id, window)| {
+            (!window.passes_pointer() && window.layer(id) == layer).then_some(id)
+        })
     }
 
     fn pointer_target(&self, ctx: &Context) -> Option<ViewportId> {
@@ -382,6 +382,17 @@ impl Viewports {
                 continue;
             }
             let layer = window.layer(id);
+            let passthrough = window.passes_pointer();
+            if passthrough {
+                if self.capture == Some(id) {
+                    self.capture = None;
+                    self.gesture = None;
+                }
+                if self.hover == Some(id) {
+                    self.hover = None;
+                    self.events.entry(id).or_default().push(Event::PointerGone);
+                }
+            }
             if focus {
                 self.focus = Some(id);
                 ctx.move_to_top(layer);
@@ -421,60 +432,35 @@ impl Viewports {
                 input.hovered_files.clear();
             }
 
-            let mut open = true;
-            let mut shell = egui::Window::from_viewport(id, window.builder.clone())
-                .order(layer.order)
-                .frame(super::surface::window_frame(ctx))
-                .collapsible(false)
-                .fade_in(false)
-                .fade_out(false)
-                .constrain_to(root);
             let borderless = window.builder.decorations == Some(false);
-            if borderless {
-                shell = shell
-                    .frame(egui::Frame::NONE)
-                    .movable(false)
-                    .min_size(window.minimum_size(ctx.pixels_per_point().recip()));
-            }
-            if let Some(position) = window.builder.position {
-                shell = shell.default_pos(position);
-            }
-            if let Some(position) = window.placement.take() {
-                shell = shell.current_pos(position);
-            }
-            if let Some(size) = window.size.take() {
-                shell = shell.fixed_size(size + window.chrome_size());
-            }
-            if window.builder.close_button.unwrap_or(true) {
-                shell = shell.open(&mut open);
-            }
-            if let Some(shown) = shell.show(ctx, |ui| {
+            let transparent = window.builder.transparent == Some(true);
+            let title = window.builder.title.clone();
+            let paint = |ui: &mut egui::Ui, info: &mut ViewportInfo| {
                 let bounds = ui.available_rect_before_wrap();
                 ui.allocate_space(bounds.size());
                 if ui.is_sizing_pass() {
                     return;
                 }
-                if borderless {
-                    if window.builder.transparent != Some(true) {
-                        ui.painter()
-                            .rect_filled(bounds, 0, ui.visuals().window_fill());
-                    }
+                if borderless && !transparent {
+                    ui.painter()
+                        .rect_filled(bounds, 0, ui.visuals().window_fill());
+                }
+                if borderless && !passthrough {
                     ctx.layer_painter(layer).with_clip_rect(root).rect_stroke(
                         bounds,
                         0,
-                            super::surface::window_edge(ctx),
+                        super::surface::window_edge(ctx),
                         egui::StrokeKind::Outside,
                     );
                 }
-                window.info.title = window.builder.title.clone();
-                window.info.monitor_size = Some(root.size());
-                window.info.inner_rect = Some(bounds);
-                window.info.native_pixels_per_point =
-                    Some(ctx.pixels_per_point() / ctx.zoom_factor());
-                window.info.focused = Some(focused);
-                window.info.occluded = Some(false);
-                window.info.minimized = Some(false);
-                input.viewports.insert(id, window.info.take());
+                info.title = title;
+                info.monitor_size = Some(root.size());
+                info.inner_rect = Some(bounds);
+                info.native_pixels_per_point = Some(ctx.pixels_per_point() / ctx.zoom_factor());
+                info.focused = Some(focused);
+                info.occluded = Some(false);
+                info.minimized = Some(false);
+                input.viewports.insert(id, info.take());
                 input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, bounds.size()));
                 input.safe_area_insets = None;
                 let origin = bounds.min.to_vec2();
@@ -529,8 +515,11 @@ impl Viewports {
                         plugin.pointer = pointer;
                     }
                 });
-            }) {
-                window.info.outer_rect = Some(shown.response.rect);
+            };
+            let mut open = true;
+            let shown = window.show_shell(ctx, id, root, &mut open, paint);
+            if let Some(rect) = shown {
+                window.info.outer_rect = Some(rect);
                 if !open {
                     window.info.events.push(ViewportEvent::Close);
                     ctx.request_repaint();
@@ -553,8 +542,79 @@ impl Viewports {
 }
 
 impl Window {
+    fn passes_pointer(&self) -> bool {
+        self.builder.mouse_passthrough.unwrap_or(false)
+    }
+
+    fn show_shell(
+        &mut self,
+        ctx: &Context,
+        id: ViewportId,
+        root: Rect,
+        open: &mut bool,
+        paint: impl FnOnce(&mut egui::Ui, &mut ViewportInfo),
+    ) -> Option<Rect> {
+        let layer = self.layer(id);
+        if self.builder.window_type == Some(X11WindowType::Tooltip) {
+            // A tooltip is a non-window accessibility node on the desktop,
+            // even if a tiny child viewport owns it.
+            let size = self.size.or(self.builder.inner_size)?.min(root.size());
+            let position = self.placement.or(self.builder.position)?;
+            let area = egui::Area::new(layer.id)
+                .kind(egui::UiKind::Tooltip)
+                .order(layer.order)
+                .interactable(!self.passes_pointer())
+                .fade_in(false)
+                .fixed_pos(position)
+                .default_size(size)
+                .constrain_to(root);
+            ctx.move_to_top(layer);
+            return Some(
+                area.show(ctx, |ui| {
+                    ui.set_min_size(size);
+                    ui.set_max_size(size);
+                    paint(ui, &mut self.info);
+                })
+                .response
+                .rect,
+            );
+        }
+
+        let mut shell = egui::Window::from_viewport(id, self.builder.clone())
+            .order(layer.order)
+            .interactable(!self.passes_pointer())
+            .frame(super::surface::window_frame(ctx))
+            .collapsible(false)
+            .fade_in(false)
+            .fade_out(false)
+            .constrain_to(root);
+        let borderless = self.builder.decorations == Some(false);
+        if borderless {
+            shell = shell
+                .frame(egui::Frame::NONE)
+                .movable(false)
+                .min_size(self.minimum_size(ctx.pixels_per_point().recip()));
+        }
+        if let Some(position) = self.builder.position {
+            shell = shell.default_pos(position);
+        }
+        if let Some(position) = self.placement.take() {
+            shell = shell.current_pos(position);
+        }
+        if let Some(size) = self.size.take() {
+            shell = shell.fixed_size(size + self.chrome_size());
+        }
+        if self.builder.close_button.unwrap_or(true) {
+            shell = shell.open(open);
+        }
+        shell
+            .show(ctx, |ui| paint(ui, &mut self.info))
+            .map(|shown| shown.response.rect)
+    }
+
     fn layer(&self, id: ViewportId) -> LayerId {
         let order = match (self.builder.window_level, self.builder.window_type) {
+            (_, Some(X11WindowType::Tooltip)) => Order::Tooltip,
             // A floating toolbox stays above its document even when the
             // document takes keyboard focus.
             (
@@ -621,6 +681,9 @@ impl Window {
             ViewportCommand::Resizable(resizable) => self.builder.resizable = Some(resizable),
             ViewportCommand::WindowLevel(level) => self.builder.window_level = Some(level),
             ViewportCommand::Transparent(value) => self.builder.transparent = Some(value),
+            ViewportCommand::MousePassthrough(value) => {
+                self.builder.mouse_passthrough = Some(value)
+            }
             ViewportCommand::Decorations(decorations) => {
                 self.builder.decorations = Some(decorations)
             }
@@ -663,12 +726,14 @@ impl egui::plugin::Plugin for Output {
             }
             false
         });
-        if pending.iter().any(|(id, window)| {
-            self.pending
-                .get(id)
-                .is_none_or(|previous| previous.builder != window.builder)
-                || !window.commands.is_empty()
-        }) {
+        if pending.len() != self.pending.len()
+            || pending.iter().any(|(id, window)| {
+                self.pending
+                    .get(id)
+                    .is_none_or(|previous| previous.builder != window.builder)
+                    || !window.commands.is_empty()
+            })
+        {
             ctx.request_repaint();
         }
         self.pending = pending;
