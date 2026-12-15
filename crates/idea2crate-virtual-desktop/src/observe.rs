@@ -39,6 +39,33 @@ pub struct WindowSnapshot {
     pub id: u64,
     pub title: String,
     pub bounds: [f32; 4],
+    #[serde(skip)]
+    pub(crate) layer: Option<egui::LayerId>,
+}
+
+impl WindowSnapshot {
+    // AccessKit names the widget. egui's completed root pass tells us which
+    // desktop layer owns it, even for a dialog with a custom widget ID.
+    fn link_layers(ctx: &Context, windows: &mut [Self]) {
+        if windows.is_empty() {
+            return;
+        }
+        windows.sort_unstable_by_key(|window| window.id);
+        ctx.viewport_for(egui::ViewportId::ROOT, |root| {
+            for (&layer, widgets) in root.prev_pass.widgets.layers() {
+                if layer.order == egui::Order::Background {
+                    continue;
+                }
+                if let Some(index) = widgets.iter().find_map(|widget| {
+                    windows
+                        .binary_search_by_key(&widget.id.accesskit_id().0, |w| w.id)
+                        .ok()
+                }) {
+                    windows[index].layer = Some(layer);
+                }
+            }
+        });
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -325,6 +352,7 @@ impl egui::plugin::Plugin for Observer {
                     let bounds = node.bounds()?;
                     Some(WindowSnapshot {
                         id: id.0,
+                        layer: None,
                         title: node.label().unwrap_or_default().to_owned(),
                         bounds: [
                             bounds.x0 as f32,
@@ -335,8 +363,8 @@ impl egui::plugin::Plugin for Observer {
                     })
                 })
                 .collect();
+            WindowSnapshot::link_layers(ctx, &mut state.snapshot.windows);
         }
-        state.snapshot.windows.sort_by_key(|window| window.id);
         state.snapshot.bounds = rect_array(ctx.viewport_rect());
         state.snapshot.frame = ctx.cumulative_frame_nr();
         state.snapshot.schema_version = PROTOCOL_VERSION;

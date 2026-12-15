@@ -1,5 +1,6 @@
 //! Browser automation observes state and sends normal DOM mouse/keyboard input.
-use super::*;
+use crate::{BrowserSession, PROTOCOL_VERSION};
+use egui::Context;
 use wasm_bindgen::{JsCast, prelude::*};
 type ClipboardHandler = Closure<dyn Fn(web_sys::ClipboardEvent)>;
 

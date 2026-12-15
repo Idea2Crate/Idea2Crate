@@ -7,22 +7,9 @@ pub mod desktop;
 mod observe;
 mod platform;
 pub use observe::{Control, ControlRole, PointerSnapshot, Snapshot, WindowSnapshot};
-pub const PROTOCOL_VERSION: u32 = 2;
-/// Compatibility of the installed-app workspace protocol.
-pub const DESKTOP_API_VERSION: &str = "1.0";
-#[cfg(all(feature = "web", target_arch = "wasm32"))]
-#[path = "platform/browser/mod.rs"]
-pub mod web;
-#[cfg(feature = "launcher")]
-pub use idea2crate_virtual_desktop_macros::wasm_bindgen;
+pub use platform::*;
 
-#[cfg(all(feature = "launcher", target_arch = "wasm32"))]
-#[doc(hidden)]
-pub mod __private {
-    pub use crate::web::startup::launch_from_page;
-    pub use crate::web::worker_app::WorkerApp;
-    pub use {js_sys, wasm_bindgen, wasm_bindgen_futures};
-}
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// One observer and in-memory test environment per egui context.
 #[derive(Clone)]

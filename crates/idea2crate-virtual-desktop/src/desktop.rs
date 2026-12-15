@@ -27,23 +27,21 @@ impl Desktop {
                 .filter(|layer| {
                     layer.order != egui::Order::Background && memory.areas().is_visible(layer)
                 })
-                .map(|layer| (layer.id, memory.to_global.get(&layer).copied()))
+                .map(|layer| (layer, memory.to_global.get(&layer).copied()))
                 .collect::<Vec<_>>()
         });
         let state = self.sandbox.0.lock();
         layers
             .into_iter()
-            .filter_map(|(id, transform)| {
-                let area = egui::AreaState::load(ctx, id)?;
+            .filter_map(|(layer, transform)| {
+                let area = egui::AreaState::load(ctx, layer.id)?;
                 let rect = area.rect();
                 let rect = transform.map_or(rect, |transform| transform * rect);
-                // egui 0.37 puts a Window's accessibility node on its Area's move response.
-                let window_id = id.with("move").value();
                 let window = state
                     .snapshot
                     .windows
                     .iter()
-                    .find(|window| window.id == window_id);
+                    .find(|window| window.layer == Some(layer));
                 project(rect, window, area.interactable)
             })
             .collect()
@@ -65,6 +63,7 @@ mod tests {
         let ctx = Context::default();
         let session = BrowserSession::install(&ctx);
         let mut ordinary = Rect::NOTHING;
+        let mut dialog = Rect::NOTHING;
         let mut text = String::new();
         let mut request = None;
         for frame in 0..2 {
@@ -80,6 +79,21 @@ mod tests {
                     })
                     .unwrap();
                 ordinary = window.response.rect;
+                // A custom dialog can expose its own accessibility widget in an Area.
+                dialog = egui::Area::new(egui::Id::unique("confirmation"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(pos2(400.0, 200.0))
+                    .show(ui.ctx(), |ui| {
+                        ui.label("Confirm").widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::accesskit::Role::Dialog,
+                                true,
+                                "Confirm",
+                            )
+                        });
+                    })
+                    .response
+                    .rect;
                 if frame == 1 && request.is_none() {
                     request = Some(request_capture(ui.ctx()).unwrap());
                 }
@@ -104,6 +118,6 @@ mod tests {
             .unwrap();
         assert_eq!(snapshot.focused_window, Some(document.id.to_string()));
         let capture = request.unwrap().poll(&ctx).unwrap().unwrap();
-        assert_eq!(capture.windows, [ordinary]);
+        assert_eq!(capture.windows, [ordinary, dialog]);
     }
 }

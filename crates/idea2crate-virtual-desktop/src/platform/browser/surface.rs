@@ -84,18 +84,21 @@ impl Desktop {
 
     pub(crate) fn show_main_window(&self, ctx: &Context) {
         self.sandbox.0.lock().surface.main_window_hidden = false;
-        ctx.move_to_top(Self::main_window());
-        ctx.request_repaint();
+        super::viewports::focus_from_desktop(ctx, Self::main_window());
     }
 
-    pub(crate) fn activate_window(ctx: &Context, id: u64) {
-        if let Some(layer) = ctx.memory(|memory| {
-            memory
-                .layer_ids()
-                .find(|layer| layer.id.with("move").value() == id)
-        }) {
-            ctx.move_to_top(layer);
-            ctx.request_repaint();
+    pub(crate) fn activate_window(&self, ctx: &Context, id: u64) {
+        let layer = self
+            .sandbox
+            .0
+            .lock()
+            .snapshot
+            .windows
+            .iter()
+            .find(|window| window.id == id)
+            .and_then(|window| window.layer);
+        if let Some(layer) = layer {
+            super::viewports::focus_from_desktop(ctx, layer);
         }
     }
 

@@ -97,11 +97,12 @@ struct Output {
 
 enum FocusRequest {
     Root,
-    Window(u64),
+    Window(LayerId),
 }
 
 struct ChildOutput {
-    layer: LayerId,
+    shell: accesskit::NodeId,
+    bounds: Rect,
     origin: Vec2,
     focused: bool,
     hovered: bool,
@@ -133,11 +134,7 @@ impl Viewports {
         if let Some(request) = focus_request {
             self.focus = match request {
                 FocusRequest::Root => None,
-                FocusRequest::Window(window) => self
-                    .windows
-                    .keys()
-                    .copied()
-                    .find(|&id| Id::unique(id).with("move").value() == window),
+                FocusRequest::Window(layer) => self.viewport_for_layer(layer),
             };
         }
         self.events.clear();
@@ -250,6 +247,12 @@ impl Viewports {
         input.events = events;
     }
 
+    fn viewport_for_layer(&self, layer: LayerId) -> Option<ViewportId> {
+        self.windows
+            .iter()
+            .find_map(|(&id, window)| (window.layer(id) == layer).then_some(id))
+    }
+
     // The frame takes focus, but only its content receives child input. Once
     // pressed, keep sending events to the same target until all buttons are up.
     fn pointer_target(&mut self, ctx: &Context, pressed: bool) -> Option<ViewportId> {
@@ -257,11 +260,10 @@ impl Viewports {
             return self.capture;
         }
         let point = self.position?;
-        let hit = ctx.layer_id_at(point).and_then(|layer| {
-            self.windows.iter().find_map(|(&id, window)| {
-                (!window.passes_pointer() && window.layer(id) == layer).then_some(id)
-            })
-        });
+        let hit = ctx
+            .layer_id_at(point)
+            .and_then(|layer| self.viewport_for_layer(layer))
+            .filter(|id| !self.windows[id].passes_pointer());
         let target = hit.filter(|id| {
             self.windows[id]
                 .info
@@ -447,6 +449,7 @@ impl Window {
         let borderless = self.builder.decorations == Some(false);
         let transparent = self.builder.transparent == Some(true);
         let title = self.builder.title.clone();
+        let mut rendered = None;
         let paint = |ui: &mut egui::Ui, info: &mut ViewportInfo| {
             let bounds = ui.available_rect_before_wrap();
             ui.allocate_space(bounds.size());
@@ -513,23 +516,28 @@ impl Window {
             });
             ctx.with_plugin::<Output, _>(|plugin| {
                 plugin.drawing_child = false;
-                plugin.children.push(ChildOutput {
-                    layer,
-                    origin,
-                    focused,
-                    hovered,
-                    textures: output.textures_delta,
-                    platform: output.platform_output,
-                });
                 if hovered {
                     plugin.pointer = pointer;
                 }
             });
+            rendered = Some((origin, output.textures_delta, output.platform_output));
         };
         let mut open = true;
-        let shown = self.show_shell(ctx, id, root, &mut open, paint);
-        if let Some(rect) = shown {
-            self.info.outer_rect = Some(rect);
+        if let Some(shell) = self.show_shell(ctx, id, root, &mut open, paint) {
+            self.info.outer_rect = Some(shell.rect);
+            if let Some((origin, textures, platform)) = rendered {
+                ctx.with_plugin::<Output, _>(|plugin| {
+                    plugin.children.push(ChildOutput {
+                        shell: shell.id.accesskit_id(),
+                        bounds: shell.rect,
+                        origin,
+                        focused,
+                        hovered,
+                        textures,
+                        platform,
+                    });
+                });
+            }
             if !open {
                 self.info.events.push(ViewportEvent::Close);
                 ctx.request_repaint();
@@ -549,7 +557,7 @@ impl Window {
         root: Rect,
         open: &mut bool,
         paint: impl FnOnce(&mut egui::Ui, &mut ViewportInfo),
-    ) -> Option<Rect> {
+    ) -> Option<egui::Response> {
         let layer = self.layer(id);
         if self.builder.window_type == Some(X11WindowType::Tooltip) {
             // A tooltip is a non-window accessibility node on the desktop,
@@ -571,12 +579,12 @@ impl Window {
                     ui.set_max_size(size);
                     paint(ui, &mut self.info);
                 })
-                .response
-                .rect,
+                .response,
             );
         }
 
         let mut shell = egui::Window::from_viewport(id, self.builder.clone())
+            .id(layer.id)
             .order(layer.order)
             .interactable(!self.passes_pointer())
             .frame(super::surface::window_frame(ctx))
@@ -605,7 +613,7 @@ impl Window {
         }
         shell
             .show(ctx, |ui| paint(ui, &mut self.info))
-            .map(|shown| shown.response.rect)
+            .map(|shown| shown.response)
     }
 
     fn layer(&self, id: ViewportId) -> LayerId {
@@ -745,13 +753,12 @@ impl egui::plugin::Plugin for Output {
                 &mut platform.accesskit_update,
                 child_platform.accesskit_update,
             ) {
-                let bounds = ctx.memory(|memory| memory.area_rect(child.layer.id));
                 merge_tree(
                     tree,
                     update,
-                    child.layer,
+                    child.shell,
                     child.origin,
-                    bounds,
+                    child.bounds,
                     child.focused,
                 );
             }
@@ -776,10 +783,12 @@ pub(crate) fn pointer(ctx: &Context) -> Option<PointerSnapshot> {
         .flatten()
 }
 
-pub(super) fn focus_from_desktop(ctx: &Context, window: Option<u64>) {
+pub(super) fn focus_from_desktop(ctx: &Context, layer: LayerId) {
     ctx.with_plugin::<Output, _>(|plugin| {
-        plugin.focus_request = Some(window.map_or(FocusRequest::Root, FocusRequest::Window));
+        plugin.focus_request = Some(FocusRequest::Window(layer));
     });
+    ctx.move_to_top(layer);
+    ctx.request_repaint();
 }
 
 fn push_event(
@@ -808,15 +817,14 @@ fn translate_event(event: &mut Event, offset: Vec2) {
 fn merge_tree(
     root: &mut accesskit::TreeUpdate,
     child: accesskit::TreeUpdate,
-    layer: LayerId,
+    shell: accesskit::NodeId,
     origin: Vec2,
-    bounds: Option<Rect>,
+    bounds: Rect,
     focused: bool,
 ) {
     let Some(child_root) = child.tree.map(|tree| tree.root) else {
         return;
     };
-    let shell = layer.id.with("move").accesskit_id();
     let Some(parent) = root.nodes.iter().position(|(id, _)| *id == shell) else {
         return;
     };
@@ -838,16 +846,13 @@ fn merge_tree(
         root.nodes.push((id, node));
     }
     root.nodes[parent].1.set_children(children);
-    if let Some(bounds) = bounds {
-        // Area's accessibility response is created before its contents lay
-        // out. Publish the same final bounds that the compositor uses.
-        root.nodes[parent].1.set_bounds(accesskit::Rect::new(
-            f64::from(bounds.min.x),
-            f64::from(bounds.min.y),
-            f64::from(bounds.max.x),
-            f64::from(bounds.max.y),
-        ));
-    }
+    // The final shell response includes the result of laying out the contents.
+    root.nodes[parent].1.set_bounds(accesskit::Rect::new(
+        f64::from(bounds.min.x),
+        f64::from(bounds.min.y),
+        f64::from(bounds.max.x),
+        f64::from(bounds.max.y),
+    ));
     if focused {
         root.focus = if child.focus == child_root {
             shell

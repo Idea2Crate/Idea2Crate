@@ -63,14 +63,10 @@ fn value(object: &JsValue, key: &str) -> Option<String> {
 
 pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
     match value(data, "type").as_deref() {
-        Some("show") => {
-            super::viewports::focus_from_desktop(ctx, None);
-            desktop.show_main_window(ctx);
-        }
+        Some("show") => desktop.show_main_window(ctx),
         Some("focus") => {
             if let Some(id) = value(data, "window").and_then(|id| id.parse().ok()) {
-                super::viewports::focus_from_desktop(ctx, Some(id));
-                Desktop::activate_window(ctx, id);
+                desktop.activate_window(ctx, id);
             }
         }
         Some("applications-changed") => {
