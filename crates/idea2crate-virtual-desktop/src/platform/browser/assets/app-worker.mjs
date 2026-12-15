@@ -101,7 +101,7 @@ self.onmessage = async ({data}) => {
         break;
       case 'pointer': app?.pointer(data.kind, data.x, data.y, data.button, data.modifiers); break;
       case 'wheel': app?.wheel(data.x, data.y, data.mode, data.modifiers); break;
-      case 'keyboard': app?.keyboard(data.key, data.pressed, data.repeat, data.modifiers); break;
+      case 'keyboard': app?.keyboard(data.key, data.pressed, data.repeat, data.modifiers, data.code); break;
       case 'text': app?.text(data.text); break;
       case 'ime': app?.ime(data.phase, data.text); break;
       case 'focused': app?.focused(data.focused); break;

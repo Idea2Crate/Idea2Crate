@@ -53,7 +53,7 @@ export function bindInput(canvas, pointer, send, activate, clipboard, signal) {
         }
         const printable = key.length === 1 && !command;
         if (pressed && (target === canvas || !printable) && key !== 'Tab') event.preventDefault();
-        send({type: 'keyboard', key, pressed, repeat: event.repeat, modifiers: modifiers(event)});
+        send({type: 'keyboard', key, code: event.code, pressed, repeat: event.repeat, modifiers: modifiers(event)});
         if (pressed && printable && target === canvas) send({type: 'text', text: key});
       }, {signal});
     }

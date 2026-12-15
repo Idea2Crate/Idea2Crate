@@ -39,6 +39,12 @@ impl WorkerApp {
         let painter = egui_glow::Painter::new(gl.clone(), "", None, true)
             .map_err(|error| error.to_string())?;
         let context = egui::Context::default();
+        // A worker bypasses eframe's web runner. Set the OS before the app reads its shortcuts.
+        if let Ok(worker) = js_sys::global().dyn_into::<web_sys::WorkerGlobalScope>()
+            && let Ok(agent) = worker.navigator().user_agent()
+        {
+            context.set_os(egui::os::OperatingSystem::from_user_agent(&agent));
+        }
         context.add_glyph_rasterizer(worker_glyphs::rasterizer());
         context.set_request_repaint_callback(|request| {
             request_repaint(request.delay.as_secs_f64() * 1000.0);
@@ -116,15 +122,24 @@ impl WorkerApp {
         self.input.events.push(egui::Event::Text(text));
     }
 
-    pub fn keyboard(&mut self, name: &str, pressed: bool, repeat: bool, modifiers: u8) {
+    pub fn keyboard(
+        &mut self,
+        name: &str,
+        pressed: bool,
+        repeat: bool,
+        modifiers: u8,
+        code: Option<String>,
+    ) {
         let modifiers = modifier_keys(modifiers);
         self.input
             .events
             .push(egui::Event::ModifiersChanged(modifiers));
-        if let Some(key) = egui::Key::from_name(name) {
+        // Older hosts send only the logical key. Match eframe's web fallback when available.
+        let physical_key = code.as_deref().and_then(egui::Key::from_name);
+        if let Some(key) = egui::Key::from_name(name).or(physical_key) {
             self.input.events.push(egui::Event::Key {
                 key,
-                physical_key: None,
+                physical_key,
                 pressed,
                 repeat,
                 modifiers,
