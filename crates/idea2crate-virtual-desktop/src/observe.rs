@@ -342,7 +342,8 @@ impl egui::plugin::Plugin for Observer {
         state.snapshot.schema_version = PROTOCOL_VERSION;
         state.snapshot.pixels_per_point = ctx.pixels_per_point();
         state.snapshot.zoom_factor = ctx.zoom_factor();
-        state.snapshot.pointer = platform::pointer(ctx).or_else(|| pointer_snapshot(ctx));
+        state.snapshot.pointer = platform::pointer(ctx)
+            .or_else(|| PointerSnapshot::read(ctx, ctx.viewport_id(), egui::Vec2::ZERO));
         state.snapshot.clipboard_image_size = match &state.surface.clipboard {
             Some(Clipboard::Image(image)) => Some([image.width(), image.height()]),
             _ => None,
@@ -353,18 +354,21 @@ impl egui::plugin::Plugin for Observer {
     }
 }
 
-fn pointer_snapshot(ctx: &Context) -> Option<PointerSnapshot> {
-    let position = ctx.input(|input| input.pointer.hover_pos())?;
-    let mut hovered = ctx.interaction_snapshot(|interaction| {
-        interaction
-            .hovered
-            .iter()
-            .map(|id| id.value().to_string())
-            .collect::<Vec<_>>()
-    });
-    hovered.sort_unstable();
-    Some(PointerSnapshot {
-        position: [position.x, position.y],
-        hovered,
-    })
+impl PointerSnapshot {
+    pub(crate) fn read(ctx: &Context, id: egui::ViewportId, origin: egui::Vec2) -> Option<Self> {
+        ctx.viewport_for(id, |viewport| {
+            let position = viewport.input.pointer.hover_pos()? + origin;
+            let mut hovered = viewport
+                .interact_widgets
+                .hovered
+                .iter()
+                .map(|id| id.value().to_string())
+                .collect::<Vec<_>>();
+            hovered.sort_unstable();
+            Some(Self {
+                position: position.into(),
+                hovered,
+            })
+        })
+    }
 }
