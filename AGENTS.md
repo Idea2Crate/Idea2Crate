@@ -32,12 +32,12 @@ outside our scope. Reuse compatible open-source components with attribution.
   why and inspect its diff. Convenience or file count alone is not a reason.
 - Report the checks actually run, failures and material gaps; never claim an
   unperformed acceptance check.
-- Check existing tool versions and components before running setup commands.
-  Ask before installing or upgrading local tools, including automatic downloads.
-  State the version, purpose and destination.
-- Use the pinned tools. Run `pre-commit run --all-files` for Python, text and
-  Rust checks. For browser behavior, build the CLI and fixtures as described
-  in [the project guide](docs/project.md) and run the headless browser suite.
+- Check pinned tools and components before setup. Obtain approval for local
+  installs or upgrades, including automatic downloads. Give the version,
+  purpose and destination.
+- Run `pre-commit run --all-files`. For browser changes, follow the
+  [project guide](docs/project.md) to build the CLI and fixtures and run
+  the headless suite.
 - Use Cargo's default workspace `target/` directory for builds.
 - Review the final diff for correctness, scope, stale code and documentation.
 - Keep PR titles short. PR bodies and PR progress comments contain only
@@ -92,10 +92,9 @@ outside our scope. Reuse compatible open-source components with attribution.
   when explicitly requested. Keep publication credentials out of PR workflows.
 - Verify external actions are within the user's authorization. Stop for missing
   authorization or a material conflict, while continuing independent work.
-- For an authorized [Virtual Desktop release](docs/project.md#virtual-desktop-release),
-  check the merged commit, the two final archives and their SHA-256 files.
-  Verify the extracted macOS CLI against the pinned certificate. Keep test
-  artifacts out of public downloads.
+- Follow the [release checks](docs/project.md#virtual-desktop-release) for
+  the merged commit, both final SHA-256 files and the pinned macOS signature.
+  Never publish test artifacts.
 
 ## Secrets, data and dependencies
 

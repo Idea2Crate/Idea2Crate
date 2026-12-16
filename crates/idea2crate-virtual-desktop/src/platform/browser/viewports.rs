@@ -124,14 +124,14 @@ impl Viewports {
         input: &mut RawInput,
         sandbox: &BrowserSession,
     ) {
-        let (focus_request, root_paste) = ctx
-            .with_plugin::<Output, _>(|plugin| {
-                (
-                    plugin.focus_request.take(),
-                    std::mem::take(&mut plugin.root_paste),
-                )
-            })
-            .unwrap_or_default();
+        let host = ctx.plugin::<Output>();
+        let (focus_request, root_paste) = {
+            let mut output = host.lock();
+            (
+                output.focus_request.take(),
+                std::mem::take(&mut output.root_paste),
+            )
+        };
         if let Some(request) = focus_request {
             self.focus = match request {
                 FocusRequest::Root => None,
@@ -139,16 +139,6 @@ impl Viewports {
             };
         }
         self.events.clear();
-        // A window or modal can cover a stationary pointer without a DOM move.
-        // Retire the old hover. Keep an active drag with its original target.
-        if self.hover.is_some() && self.pointer_target(ctx, false) != self.hover {
-            push_event(
-                input,
-                &mut self.events,
-                self.hover.take(),
-                Event::PointerGone,
-            );
-        }
         if !input.focused {
             self.capture = None;
             self.buttons = 0;
@@ -294,16 +284,16 @@ impl Viewports {
     pub(super) fn show(&mut self, ctx: &Context, sandbox: &BrowserSession) {
         // Run callbacks outside the plugin lock. Keep declarations across passes,
         // but consume each window command only once.
-        let Some(mut pending) = ctx.with_plugin::<Output, _>(|p| std::mem::take(&mut p.pending))
-        else {
-            return;
-        };
+        let host = ctx.plugin::<Output>();
+        let mut pending = std::mem::take(&mut host.lock().pending);
         let root = ctx.viewport_rect();
         // Child windows share the root's texture atlas and hardware limits.
         self.input.max_texture_side = Some(ctx.input(|input| input.max_texture_side));
         self.windows.retain(|id, _| pending.contains_key(id));
         self.focus = self.focus.filter(|id| self.windows.contains_key(id));
         self.capture = self.capture.filter(|id| self.windows.contains_key(id));
+        // A modal can cover a stationary pointer. Drags keep their capture target.
+        let exposed = self.hover.and_then(|_| self.pointer_target(ctx, false));
         for (&id, output) in &mut pending {
             let callback = ctx.viewport_for(id, |viewport| {
                 (viewport.used || output.parent != ViewportId::ROOT)
@@ -344,11 +334,13 @@ impl Viewports {
                 }
             }
             let visible = window.builder.visible.unwrap_or(true);
-            if !visible || window.passes_pointer() {
+            let interactive = visible && !window.passes_pointer();
+            if !interactive {
                 self.capture.take_if(|target| *target == id);
-                if self.hover.take_if(|target| *target == id).is_some() {
-                    self.events.entry(id).or_default().push(Event::PointerGone);
-                }
+            }
+            if self.hover == Some(id) && (!interactive || exposed != Some(id)) {
+                self.hover = None;
+                self.events.entry(id).or_default().push(Event::PointerGone);
             }
             if !visible {
                 window.info.inner_rect = None;
@@ -397,7 +389,8 @@ impl Viewports {
                 ctx.request_repaint();
             }
         }
-        ctx.with_plugin::<Output, _>(|plugin| plugin.pending = pending);
+        host.lock().pending = pending;
+        self.hover = self.hover.filter(|id| self.windows.contains_key(id));
         self.focus = self.focus.filter(|id| self.windows.contains_key(id));
         self.primary
             .take_if(|press| press.released_at.is_some() || self.capture != Some(press.owner));
@@ -461,6 +454,7 @@ impl Window {
         let transparent = self.builder.transparent == Some(true);
         let title = self.builder.title.clone();
         let mut rendered = None;
+        let host = ctx.plugin::<Output>();
         let paint = |ui: &mut egui::Ui, info: &mut ViewportInfo| {
             let bounds = ui.available_rect_before_wrap();
             ui.allocate_space(bounds.size());
@@ -493,7 +487,8 @@ impl Window {
             for event in &mut input.events {
                 translate_event(event, -origin);
             }
-            ctx.with_plugin::<Output, _>(|plugin| plugin.drawing_child = true);
+            host.lock().drawing_child = true;
+            let mut tooltip = None;
             let output = ctx.run_ui(input, |ui| {
                 if !focused && ui.ctx().input(|input| input.pointer.any_down()) {
                     ui.ctx()
@@ -502,6 +497,8 @@ impl Window {
                     egui::DragAndDrop::clear_payload(ui.ctx());
                 }
                 callback(ui);
+                // A discarded layout pass must not publish a stale hint.
+                tooltip = host.lock().tooltip.take();
                 leave_tab_order |= focused
                     && !ui.ctx().egui_wants_keyboard_input()
                     && ui.input(|input| {
@@ -511,9 +508,7 @@ impl Window {
                         })
                     });
             });
-            let pointer = hovered
-                .then(|| PointerSnapshot::read(ctx, id, origin))
-                .flatten();
+            host.lock().drawing_child = false;
             ctx.graphics_mut(|graphics| {
                 let list = graphics.entry(layer);
                 let transform = TSTransform::from_translation(origin);
@@ -525,19 +520,13 @@ impl Window {
                     list.transform_after_rounding_range(start, list.next_idx(), transform);
                 }
             });
-            let anchor = pointer.as_ref().map(|p| Pos2::from(p.position));
-            let tooltip = ctx.with_plugin::<Output, _>(|plugin| {
-                plugin.drawing_child = false;
-                if hovered {
-                    plugin.pointer = pointer;
+            if hovered && let Some(pointer) = PointerSnapshot::read(ctx, id, origin) {
+                let anchor = Pos2::from(pointer.position);
+                host.lock().pointer = Some(pointer);
+                if let Some((widget, text)) = tooltip {
+                    egui::Tooltip::always_open(ctx.clone(), layer, id.0.with(widget), anchor)
+                        .show(|ui| crate::desktop::tooltip_text(ui, text));
                 }
-                plugin.tooltip.take()
-            });
-            if let Some((widget, text)) = tooltip.flatten()
-                && let Some(anchor) = anchor
-            {
-                egui::Tooltip::always_open(ctx.clone(), layer, id.0.with(widget), anchor)
-                    .show(|ui| crate::desktop::tooltip_text(ui, text));
             }
             rendered = Some((origin, output.textures_delta, output.platform_output));
         };
@@ -545,16 +534,14 @@ impl Window {
         if let Some(shell) = self.show_shell(ctx, id, root, &mut open, paint) {
             self.info.outer_rect = Some(shell.rect);
             if let Some((origin, textures, platform)) = rendered {
-                ctx.with_plugin::<Output, _>(|plugin| {
-                    plugin.children.push(ChildOutput {
-                        shell: shell.id.accesskit_id(),
-                        bounds: shell.rect,
-                        origin,
-                        focused,
-                        hovered,
-                        textures,
-                        platform,
-                    });
+                host.lock().children.push(ChildOutput {
+                    shell: shell.id.accesskit_id(),
+                    bounds: shell.rect,
+                    origin,
+                    focused,
+                    hovered,
+                    textures,
+                    platform,
                 });
             }
             if !open {
@@ -717,11 +704,6 @@ impl egui::plugin::Plugin for Output {
         "sandbox-viewports"
     }
 
-    fn on_begin_pass(&mut self, _: &mut egui::Ui) {
-        // A discarded layout pass must not leave a hint for the final pass.
-        self.tooltip = None;
-    }
-
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
         if self.drawing_child {
             return;
@@ -793,34 +775,36 @@ impl egui::plugin::Plugin for Output {
 }
 
 pub(crate) fn drawing_child(ctx: &Context) -> bool {
-    ctx.with_plugin::<Output, _>(|plugin| plugin.drawing_child)
-        .unwrap_or(false)
+    ctx.plugin_opt::<Output>()
+        .is_some_and(|host| host.lock().drawing_child)
 }
 
 pub(crate) fn tooltip(response: &egui::Response, text: egui::WidgetText) {
-    if !drawing_child(&response.ctx) {
+    let ctx = &response.ctx;
+    if let Some(host) = ctx
+        .plugin_opt::<Output>()
+        .filter(|h| h.lock().drawing_child)
+    {
+        if response.enabled() && egui::Tooltip::should_show_tooltip(response, false) {
+            host.lock().tooltip.get_or_insert((response.id, text));
+        }
+    } else {
         crate::desktop::inline_tooltip(response, text);
-    } else if response.enabled() && egui::Tooltip::should_show_tooltip(response, false) {
-        response.ctx.with_plugin::<Output, _>(|p| {
-            p.tooltip.get_or_insert((response.id, text));
-        });
     }
 }
 
 pub(super) fn take_root_title(ctx: &Context) -> Option<String> {
-    ctx.with_plugin::<Output, _>(|plugin| plugin.root_title.take())
-        .flatten()
+    ctx.plugin_opt::<Output>()?.lock().root_title.take()
 }
 
 pub(crate) fn pointer(ctx: &Context) -> Option<PointerSnapshot> {
-    ctx.with_plugin::<Output, _>(|plugin| plugin.pointer.take())
-        .flatten()
+    ctx.plugin_opt::<Output>()?.lock().pointer.take()
 }
 
 pub(super) fn focus_from_desktop(ctx: &Context, layer: LayerId) {
-    ctx.with_plugin::<Output, _>(|plugin| {
-        plugin.focus_request = Some(FocusRequest::Window(layer));
-    });
+    if let Some(host) = ctx.plugin_opt::<Output>() {
+        host.lock().focus_request = Some(FocusRequest::Window(layer));
+    }
     ctx.move_to_top(layer);
     ctx.request_repaint();
 }

@@ -3,21 +3,15 @@ name: idea2crate-repo-setup
 description: Create a new repository's development setup or update an existing repository's AGENTS.md, contribution rules, hooks and CI when a human explicitly requests it. Do not use for ordinary application changes.
 ---
 
-Use this skill only when a human explicitly asks to create a repository or
-update its development rules. Projects own the resulting files; this skill is
-an authoring aid, not a synchronization or enforcement service.
+Run only on a human's explicit request. Projects own the resulting files.
 
 ## Establish the target
 
-Identify the target directory and whether this is a new project or an existing
-one. Read applicable instructions, the working tree status, project documents,
-toolchain files, hooks and CI before editing. Use available evidence for language,
-platforms, build commands and repository identity. Ask only about consequential
-choices that remain unknown; do not invent product scope or executable commands.
-
-Check installed tools and hooks before invoking any bootstrap command. Explain
-automatic downloads and honor the project's approval requirements for local
-installs. Separate setup steps for a fresh runner from everyday local checks.
+Identify the checkout and inspect its instructions, status, docs, toolchain,
+hooks and CI. Derive platforms and commands from evidence. Ask about remaining
+consequential choices. Before bootstrap, check installed versions, explain
+automatic downloads and respect local installation approvals. Keep fresh
+runner setup separate from routine checks.
 
 For a new project, clarify the intended users, purpose, language and first
 verifiable outcome as needed. Create the minimal local scaffold that supports
@@ -32,11 +26,9 @@ dependent rules; do not replace an existing AGENTS.md wholesale with a template.
 
 ## Prepare project-owned guidance
 
-Read [the baseline](assets/AGENTS.md) and adapt it to the target. It is a starting
-point, not a mandatory document or a centrally controlled copy. Preserve its
-useful contribution, testing and credential-handling guidance where consistent
-with the user's requirements. Make ownership explicit: the project maintains
-its own AGENTS.md, hooks and CI, and future skill updates do not change them.
+Adapt [the baseline](assets/AGENTS.md) to the user's requirements, retaining
+applicable contribution, testing and credential rules. State that the project
+maintains its own AGENTS.md, hooks and CI independently of skill updates.
 
 Keep AGENTS.md focused on actionable instructions and verified commands. Link
 existing project documentation for product behavior and architecture; do not
@@ -54,12 +46,10 @@ The skill itself requires no organization Secret or GitHub App. Do not add a
 consumer registry, synchronization lockfile, cross-repository write credentials
 or restrictions requiring future project rules to be changed elsewhere.
 
-For an existing release pipeline, trace one artifact from its source commit
-to the published download. Keep candidate builds free of signing credentials.
-Scope signing to approved refs and the job that needs it. Verify the final
-download's identity and checksum after signing. Preserve existing branch,
-tag and environment protections. Changes to remote settings or secrets require
-specific authorization for that destination.
+Trace a release from commit to download. Keep credentials out of candidate
+builds, restrict signing to approved refs and jobs, then verify identity and
+checksum. Preserve branch, tag and environment protections. Require specific
+authorization for each destination before changing remote settings or secrets.
 
 Project-local installations of central skills may be ignored with
 `/.agents/skills/idea2crate-*/`. Preserve tracked project-owned skills; adding an
