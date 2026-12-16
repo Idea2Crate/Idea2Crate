@@ -21,7 +21,7 @@ pub mod __private {
 #[cfg(all(feature = "launcher", target_arch = "wasm32"))]
 pub(crate) use web::{
     surface::{Surface, capture, write_clipboard},
-    viewports::{drawing_child, pointer},
+    viewports::{drawing_child, pointer, tooltip},
 };
 
 #[cfg(not(all(feature = "launcher", target_arch = "wasm32")))]

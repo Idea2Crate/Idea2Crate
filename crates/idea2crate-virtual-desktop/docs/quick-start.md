@@ -9,6 +9,17 @@
 网页应用沿用 egui 的默认字体。缺失字形由浏览器用系统字体绘制，虚拟桌面的应用 Worker 也使用相同的回退方式。
 项目负责让共享 UI 可编译到 WASM，并适配截图、文件系统、全局快捷键等原生能力。
 
+## 下载并验证 CLI
+
+从 [GitHub 预发布](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
+下载与主机匹配的压缩包和同名 `.sha256` 文件。在下载目录运行
+`shasum -a 256 -c 文件名.tar.gz.sha256`，把文件名替换为实际名称。核对成功后解压。
+
+macOS 的 `bin/i2app` 现在使用独立的固定自签名证书，尚未经过 Apple 公证。
+可按[安全报告](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.4/docs/releases/1.0.0-alpha.4-security.md)
+核对身份。浏览器和系统的安全提示仍然适用。签名校验失败时停止运行，并重新核对下载来源。
+在 `virtual-desktop` 目录运行 `./bin/i2app --version`，确保版本与项目使用的启动器一致。
+
 ## 安装应用到虚拟桌面
 
 `run` 在一个端口提供桌面和所有应用。通过 HTTPS 或回环地址打开桌面后，把可信的
@@ -121,7 +132,10 @@ Virtual Desktop 将标准 `show_viewport_deferred` 的子窗口显示在同一�
 按键位置固定的快捷键可从 `egui::Event::Key` 读取 `physical_key.unwrap_or(key)`，避免 Shift 改变字符后匹配失败。
 原生系统菜单、菜单栏状态项或托盘图标如果需要下游宿主为 Virtual Desktop 单独适配或注册，
 该能力就不纳入 Virtual Desktop 支持范围，仍在对应原生平台验证。
-需要在父窗口外显示提示时，用 `X11WindowType::Tooltip` 创建延迟视口，指定位置和尺寸，
+文本提示直接关联控件，如 `desktop::tooltip(&button, "在新窗口中新建笔记")`。
+子窗口里的提示由宿主在桌面上用 egui 绘制，可以超出子窗口边界。
+根窗口和原生构建使用 egui 的窗口内提示。参见 [Notes 工具栏](../../../examples/notes/src/app.rs)。
+已有的 `X11WindowType::Tooltip` 延迟视口仍可用。独立浮层需要指定位置和尺寸，
 设置 `with_active(false)` 和 `with_mouse_passthrough(true)`，让鼠标继续操作下方窗口。
 
 用 `Context::request_screenshot()` 截取当前 egui 视口。跨应用截图需要单独评估。
@@ -146,7 +160,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.3", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.3", features = ["launcher"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.4", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.4", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
 

@@ -1,5 +1,5 @@
 //! An isolated egui session has no enclosing window compositor.
-pub(crate) use crate::desktop::capture_canvas as capture;
+pub(crate) use crate::desktop::{capture_canvas as capture, inline_tooltip as tooltip};
 use crate::{BrowserSession, Clipboard};
 use egui::Context;
 

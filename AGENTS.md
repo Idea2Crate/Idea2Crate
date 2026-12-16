@@ -32,8 +32,12 @@ outside our scope. Reuse compatible open-source components with attribution.
   why and inspect its diff. Convenience or file count alone is not a reason.
 - Report the checks actually run, failures and material gaps; never claim an
   unperformed acceptance check.
-- Use the project's pinned tools and documented checks. This repository's
-  Python, text and Rust checks run through `pre-commit run --all-files`.
+- Check existing tool versions and components before running setup commands.
+  Ask before installing or upgrading local tools, including automatic downloads.
+  State the version, purpose and destination.
+- Use the pinned tools. Run `pre-commit run --all-files` for Python, text and
+  Rust checks. For browser behavior, build the CLI and fixtures as described
+  in [the project guide](docs/project.md) and run the headless browser suite.
 - Use Cargo's default workspace `target/` directory for builds.
 - Review the final diff for correctness, scope, stale code and documentation.
 - Keep PR titles short. PR bodies and PR progress comments contain only
@@ -80,7 +84,7 @@ outside our scope. Reuse compatible open-source components with attribution.
 - Use Conventional Commits: `type(scope): description`, with optional scope and
   `!` for breaking changes. Describe incompatible changes and migration in the
   body. Use short branches and focused PRs; link existing issues when relevant.
-- Install the repository's pre-commit hooks and preserve hooks managed by other
+- Use the repository's pre-commit hooks and preserve hooks managed by other
   tools. Review any formatter changes before retrying a commit. Local hooks are
   a convenience; trusted required checks enforce policy on GitHub.
 - Ordinary changes and merges do not authorize a release, release-version bump, tag,
@@ -88,6 +92,10 @@ outside our scope. Reuse compatible open-source components with attribution.
   when explicitly requested. Keep publication credentials out of PR workflows.
 - Verify external actions are within the user's authorization. Stop for missing
   authorization or a material conflict, while continuing independent work.
+- For an authorized [Virtual Desktop release](docs/project.md#virtual-desktop-release),
+  check the merged commit, the two final archives and their SHA-256 files.
+  Verify the extracted macOS CLI against the pinned certificate. Keep test
+  artifacts out of public downloads.
 
 ## Secrets, data and dependencies
 
@@ -116,6 +124,8 @@ outside our scope. Reuse compatible open-source components with attribution.
 - Keep skills self-contained and instructions focused. Use templates only where
   they save repeated work. Repository setup must not introduce synchronization,
   repository inventories or central managed-file enforcement.
+- Follow the [skill validation cases](docs/project.md#skill-validation) after
+  changing a skill. Preserve the target project's review and publishing rules.
 - Add reusable tools for demonstrated needs. Keep independent products in their
   own repositories. Document actual inputs, outputs and checks; do not create
   speculative frameworks or empty resource directories.

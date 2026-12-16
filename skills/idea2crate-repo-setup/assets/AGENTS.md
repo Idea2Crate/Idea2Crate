@@ -26,6 +26,8 @@ and links to product and architecture documents.
 
 - Use the project's pinned toolchain and dependency lockfiles. Run its formatter,
   lint and relevant tests, including documented required checks.
+- Check installed tools before running bootstrap commands. Respect local
+  installation permissions and preserve existing hooks and security checks.
 - Do not add unit tests for simple, reversible, low-impact changes, or tests that
   merely restate the implementation.
 - Add unit tests only for important, error-prone behavior. Implementation
@@ -76,6 +78,9 @@ and links to product and architecture documents.
 - Check dependency licenses and preserve required copyright and attribution.
   Pin external workflow actions to full commit SHAs; use minimal permissions
   and finite timeouts. Do not expose secrets to untrusted PR execution.
+- For an authorized release, trace downloads to the reviewed commit. Check
+  final package hashes and applicable signatures after packaging. Keep signing
+  credentials in the project's protected release environment.
 - Respect user data and system permissions. Tests use generated or disposable
   data and isolated destinations. Desktop interaction, real screenshots,
   clipboard writes, login items and installation require task authorization;

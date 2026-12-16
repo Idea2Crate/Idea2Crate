@@ -87,6 +87,7 @@ struct Window {
 #[derive(Default)]
 struct Output {
     drawing_child: bool,
+    tooltip: Option<(Id, egui::WidgetText)>,
     root_title: Option<String>,
     pending: BTreeMap<ViewportId, ViewportOutput>,
     children: Vec<ChildOutput>,
@@ -138,6 +139,16 @@ impl Viewports {
             };
         }
         self.events.clear();
+        // A window or modal can cover a stationary pointer without a DOM move.
+        // Retire the old hover. Keep an active drag with its original target.
+        if self.hover.is_some() && self.pointer_target(ctx, false) != self.hover {
+            push_event(
+                input,
+                &mut self.events,
+                self.hover.take(),
+                Event::PointerGone,
+            );
+        }
         if !input.focused {
             self.capture = None;
             self.buttons = 0;
@@ -514,12 +525,20 @@ impl Window {
                     list.transform_after_rounding_range(start, list.next_idx(), transform);
                 }
             });
-            ctx.with_plugin::<Output, _>(|plugin| {
+            let anchor = pointer.as_ref().map(|p| Pos2::from(p.position));
+            let tooltip = ctx.with_plugin::<Output, _>(|plugin| {
                 plugin.drawing_child = false;
                 if hovered {
                     plugin.pointer = pointer;
                 }
+                plugin.tooltip.take()
             });
+            if let Some((widget, text)) = tooltip.flatten()
+                && let Some(anchor) = anchor
+            {
+                egui::Tooltip::always_open(ctx.clone(), layer, id.0.with(widget), anchor)
+                    .show(|ui| crate::desktop::tooltip_text(ui, text));
+            }
             rendered = Some((origin, output.textures_delta, output.platform_output));
         };
         let mut open = true;
@@ -698,6 +717,11 @@ impl egui::plugin::Plugin for Output {
         "sandbox-viewports"
     }
 
+    fn on_begin_pass(&mut self, _: &mut egui::Ui) {
+        // A discarded layout pass must not leave a hint for the final pass.
+        self.tooltip = None;
+    }
+
     fn output_hook(&mut self, ctx: &Context, output: &mut FullOutput) {
         if self.drawing_child {
             return;
@@ -771,6 +795,16 @@ impl egui::plugin::Plugin for Output {
 pub(crate) fn drawing_child(ctx: &Context) -> bool {
     ctx.with_plugin::<Output, _>(|plugin| plugin.drawing_child)
         .unwrap_or(false)
+}
+
+pub(crate) fn tooltip(response: &egui::Response, text: egui::WidgetText) {
+    if !drawing_child(&response.ctx) {
+        crate::desktop::inline_tooltip(response, text);
+    } else if response.enabled() && egui::Tooltip::should_show_tooltip(response, false) {
+        response.ctx.with_plugin::<Output, _>(|p| {
+            p.tooltip.get_or_insert((response.id, text));
+        });
+    }
 }
 
 pub(super) fn take_root_title(ctx: &Context) -> Option<String> {

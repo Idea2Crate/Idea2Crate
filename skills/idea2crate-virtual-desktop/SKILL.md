@@ -10,6 +10,13 @@ factory, native entry point, web entry point, and platform adapters. Read
 selected by the project. Read `docs/project.md` at the same revision when working
 on the Virtual Desktop host, CLI, or bundled applications.
 
+Before changing versions, identify the published commit and the CLI target.
+Check the archive checksum before running the CLI. For signed releases, verify
+the identity against that release's security report. Match the launcher and
+macro to the same commit as the CLI. Update the consumer manifest, lockfile
+and CI download digest together, then check `i2app --version`. Avoid copying a
+digest between targets or using a PR build in a public demo.
+
 ## Share the application entry
 
 - Use one ordinary eframe `AppCreator` and one initialization flow for both
@@ -35,8 +42,13 @@ on the Virtual Desktop host, CLI, or bundled applications.
   chrome, including borders, shadows, and system focus appearance. Fix missing
   chrome in Virtual Desktop. Do not add browser-only drawing, spacing, hit regions, or
   focus state to the application, including its web entry point or host adapter.
+  Attach text hints with `desktop::tooltip(&response, text)`.
   Use standard egui deferred viewports for independent secondary windows and tools.
   Virtual Desktop handles their stacking and input.
+- With a small child, check that the whole hint is visible, clicks reach the
+  window underneath and covering or closing the control ends a stationary hover.
+  Check cancellation and completed capture with a hint already visible. Test
+  native window ordering separately on the affected desktop.
 - Do not add Virtual Desktop-specific host branches, adapters, or registrations to
   enable a platform feature. Standard egui menus and status UI use the shared
   application code. If native menus, menu bar items, or tray icons would require
@@ -56,7 +68,7 @@ compatibility versions.
 - Use `VirtualDesktopPage` from the served `/client.mjs` of the tested build.
   Use a `BrowserContext` per agent for the same build. Run separate `i2app`
   processes with `-p 0` to test different builds concurrently.
-- Use disposable data and `VirtualDesktopPage(page)` for desktop icons and app
+- Use disposable data and `new VirtualDesktopPage(page)` for desktop icons and app
   controls. Reopen an app from its desktop icon or Dock entry. The Dock entries
   are observable as `<app name> in Dock`. Declare the app name and icon when
   packaging an installable app. Notes and System Settings use the

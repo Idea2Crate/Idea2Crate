@@ -244,7 +244,12 @@ impl Document {
                                 ),
                             )
                         };
-                        new |= action(ui, Text::New, false).clicked();
+                        let create = action(ui, Text::New, false);
+                        idea2crate_virtual_desktop::desktop::tooltip(
+                            &create,
+                            Text::NewNoteWindow.get(),
+                        );
+                        new |= create.clicked();
                         if action(ui, Text::OpenMore, false).clicked() {
                             self.choose(ui.ctx(), Mode::Open);
                         }

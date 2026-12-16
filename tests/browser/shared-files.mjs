@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
-import {waitForControl} from './controls.mjs';
+import {openSecondNote, waitForControl} from './controls.mjs';
 
 const appIds = {
   notes: 'org.idea2crate.notes',
@@ -81,12 +81,7 @@ try {
   await waitForControl(notes, 'Saved');
   await notes.waitForSnapshot((state, [rootId, filename]) =>
     state.windows.some(window => window.id === rootId && window.title.startsWith(filename)), [rootId, filename]);
-  await notes.byKey('New', {windowId: rootId}).click();
-  const secondOpen = await notes.waitForSnapshot((state, rootId) =>
-    state.controls.some(control => control.key === 'NoteText' && control.window !== rootId), rootId);
-  const {window: secondId} = secondOpen.controls.find(control => control.key === 'NoteText' && control.window !== rootId);
-  const second = notes.byKey('NoteText', {windowId: secondId});
-  assert.equal((await second.read()).value, '');
+  const {second, secondId} = await openSecondNote(page, notes, rootId, 'Create a note in a new window');
   await second.fill('Separate document');
   const closeSecond = async () => {
     const {bounds: [, top, right]} = (await notes.snapshot()).windows.find(window => window.id === secondId);

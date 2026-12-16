@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "idea2crate-virtual-desktop"
-version = "1.0.0-alpha.3"
+version = "1.0.0-alpha.4"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -1146,7 +1146,7 @@ dependencies = [
 
 [[package]]
 name = "idea2crate-virtual-desktop-macros"
-version = "1.0.0-alpha.3"
+version = "1.0.0-alpha.4"
 dependencies = [
  "proc-macro-crate",
  "quote",

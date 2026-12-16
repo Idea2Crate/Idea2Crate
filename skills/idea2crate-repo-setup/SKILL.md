@@ -15,6 +15,10 @@ toolchain files, hooks and CI before editing. Use available evidence for languag
 platforms, build commands and repository identity. Ask only about consequential
 choices that remain unknown; do not invent product scope or executable commands.
 
+Check installed tools and hooks before invoking any bootstrap command. Explain
+automatic downloads and honor the project's approval requirements for local
+installs. Separate setup steps for a fresh runner from everyday local checks.
+
 For a new project, clarify the intended users, purpose, language and first
 verifiable outcome as needed. Create the minimal local scaffold that supports
 that outcome using the ecosystem's normal tools. Do not replace a nonempty
@@ -50,6 +54,13 @@ The skill itself requires no organization Secret or GitHub App. Do not add a
 consumer registry, synchronization lockfile, cross-repository write credentials
 or restrictions requiring future project rules to be changed elsewhere.
 
+For an existing release pipeline, trace one artifact from its source commit
+to the published download. Keep candidate builds free of signing credentials.
+Scope signing to approved refs and the job that needs it. Verify the final
+download's identity and checksum after signing. Preserve existing branch,
+tag and environment protections. Changes to remote settings or secrets require
+specific authorization for that destination.
+
 Project-local installations of central skills may be ignored with
 `/.agents/skills/idea2crate-*/`. Preserve tracked project-owned skills; adding an
 ignore rule does not remove already tracked files. Do not install this skill
@@ -62,6 +73,8 @@ references and commands unsupported by the repository. Run existing formatting,
 lint and checks appropriate to the change. For a new scaffold, run its documented
 quick start or build with disposable data. Do not add tests that only assert
 template wording or file layout; report unperformed checks honestly.
+Check that the names of required jobs still match the project's rules and
+that the regular PR path can run without deployment credentials.
 
 Show the changed files, material policy choices and validation result. Follow
 the target project's normal review and merge process; invocation does not grant

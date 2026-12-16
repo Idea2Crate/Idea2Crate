@@ -126,7 +126,9 @@ and the absence of HTTP file writes.
 Desktop windows and standalone pages reuse the same App factory, observation
 protocol and viewport rendering.
 
-Use egui deferred viewports for overlays. The host honors
+Attach text hints with `desktop::tooltip(&response, text)`. The host paints
+child hints on the desktop with egui so a narrow child cannot clip the label.
+Use egui deferred viewports for independent overlays. The host honors
 `ViewportBuilder::with_mouse_passthrough` and `ViewportCommand::MousePassthrough`.
 An `X11WindowType::Tooltip` viewport with explicit position and size is presented
 as a tooltip on the desktop, outside the owner's clip. Set `with_active(false)`
@@ -156,10 +158,30 @@ release. The home page points to these guides and examples:
 
 ## Virtual Desktop release
 
-Review the release commit through a PR. The `Virtual Desktop archives` workflow
-builds Linux and macOS candidate archives with checksums, bundled applications,
-licenses, and both Rust standard library variants. Attach only artifacts built
-and verified at the tagged release commit. The archive can also be built locally:
+Review the release diff through a PR. Keep the launcher, macro, lockfile,
+quick start, site links and versioned release notes in sync. The
+`Virtual Desktop archives` workflow checks both downloads, the bundled apps,
+licenses, Rust sysroots and the CLI version without using release credentials.
+PRs and local builds use an ad-hoc macOS signature for testing.
+
+For an authorized release, dispatch that workflow on the reviewed `main`
+commit. Confirm the run SHA before approving the `release` environment.
+Only the macOS signing step reads `MACOS_SELF_SIGNED_P12_BASE64` and
+`MACOS_SELF_SIGNED_P12_PASSWORD`, the encrypted PKCS#12 and its password.
+Keep both in the environment restricted to the main branch and a required
+reviewer. A missing or mismatched identity must stop the release. A planned
+rotation requires a reviewed fingerprint change and release notes.
+
+Download `i2app-linux-x64` and `i2app-macos-arm64` from the same successful run.
+Exclude the intermediate `-candidate` artifact. Check each archive against
+its checksum, extract it on the target system, run `bin/i2app --version` and
+verify the macOS executable using
+`bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`.
+Publish the two archives and both checksum files at that exact commit, then
+check the public downloads, Notes demo and release links. Never replace
+files on a published version.
+
+For local packaging, use an empty output directory.
 
 ```sh
 bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives

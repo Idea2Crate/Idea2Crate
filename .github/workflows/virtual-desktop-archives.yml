@@ -12,8 +12,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             platform: linux-x64
+            target: x86_64-unknown-linux-gnu
           - runner: macos-15
-            platform: macos-arm64
+            platform: macos-arm64-candidate
+            target: aarch64-apple-darwin
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
@@ -24,8 +26,61 @@ jobs:
         run: bash .github/scripts/install-desktop-tools.sh
       - name: Build archive and checksum
         run: bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives
+      - name: Check packaged CLI, apps, notices and sysroots
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bash scripts/virtual-desktop-archive.sh unpack target/virtual-desktop-archives "$RUNNER_TEMP/checked" "$TARGET"
+          expected="$(target/release/i2app --version)"
+          actual="$("$RUNNER_TEMP/checked/virtual-desktop/bin/i2app" --version)"
+          test -n "$actual" && test "$actual" = "$expected"
+      - name: Ensure the test identity cannot pass release verification
+        if: runner.os == 'macOS'
+        run: |
+          cli="$RUNNER_TEMP/checked/virtual-desktop/bin/i2app"
+          codesign --verify --strict "$cli"
+          if bash scripts/sign-virtual-desktop-macos.sh --verify "$cli"; then
+            echo 'Unexpected release signature on a candidate' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: i2app-${{ matrix.platform }}
           path: target/virtual-desktop-archives/*
+          if-no-files-found: error
+  sign-macos:
+    needs: bundle
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Idea2Crate/Idea2Crate' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    environment: release
+    timeout-minutes: 10
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: i2app-macos-arm64-candidate
+          path: candidate
+      - name: Validate the candidate from this run
+        run: |
+          bash scripts/virtual-desktop-archive.sh unpack candidate stage "$TARGET"
+          lipo -verify_arch arm64 stage/virtual-desktop/bin/i2app
+      - name: Sign i2app with the fixed distribution certificate
+        env:
+          MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}
+          MACOS_SELF_SIGNED_P12_PASSWORD: ${{ secrets.MACOS_SELF_SIGNED_P12_PASSWORD }}
+        run: bash scripts/sign-virtual-desktop-macos.sh --sign stage/virtual-desktop/bin/i2app
+      - name: Verify the final download without the signing keychain
+        run: |
+          bash scripts/virtual-desktop-archive.sh pack stage release "$TARGET"
+          bash scripts/virtual-desktop-archive.sh unpack release checked "$TARGET"
+          bash scripts/sign-virtual-desktop-macos.sh --verify checked/virtual-desktop/bin/i2app
+          checked/virtual-desktop/bin/i2app --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: i2app-macos-arm64
+          path: release/*
           if-no-files-found: error
