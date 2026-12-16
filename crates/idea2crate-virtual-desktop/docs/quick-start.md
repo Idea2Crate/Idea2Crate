@@ -146,7 +146,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.2", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.2", features = ["launcher"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.3", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.3", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
