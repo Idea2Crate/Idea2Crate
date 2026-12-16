@@ -1,135 +1,49 @@
-# Idea2Crate
+# Idea2Crate 仓库约定
 
-We turn ideas and real needs into working, verifiable software with agents.
-Projects have their own goals and designs; replicating an existing product is
-outside our scope. Reuse compatible open-source components with attribution.
+本仓库维护可复用的工具、技能和模板。独立产品有自己的目标、设计和仓库。优先复用许可兼容的开源组件并署名，不复制现有产品。使用助手提交改动的人对正确性、许可、评审回复和发布负责。
 
-## Instructions and ownership
+开始前阅读[开发指南](docs/project.md)，了解项目目标、结构、检查命令和相关约束。项目细则可补充本文件，不得削弱要求。各项目独立维护说明、钩子和 CI。修改模板不授权改动其他项目。
 
-- A human is accountable for contributions made with an agent, including their
-  correctness, review responses, licensing and publication.
-- This repository maintains reusable tools, skills and templates. Every project
-  owns its instructions, hooks and CI. Changing a template does not authorize
-  changes to other repositories.
-- Before implementation, read `docs/project.md` for the project's purpose,
-  architecture, commands and links to its detailed requirements. Project rules
-  may supplement these rules, but cannot weaken them. If instructions conflict,
-  explain the conflict and resolve it before dependent work.
-- Apply only skills relevant to the task. Read their `SKILL.md` before using
-  them. A skill does not authorize actions beyond the user's request.
+## 开发和评审
 
-## Work and review
+- 先明确目标和可观察的验收标准。先读代码、复现现象，再选方案。核实问题描述和评审建议。
+- 保留无关改动。优先采用系统、框架和现有库的标准能力。移除已替代的代码和状态，保持接口小而明确。兼容性发生变化时说明影响，必要时提供迁移方式。
+- 编辑文本用专用补丁或编辑工具。只有转换本身需要复杂解析或计算时才用脚本改写，先说明理由，完成后核对并展示差异。文件数量和操作便利性不能作为例外。
+- 仅使用与任务相关的技能，使用前阅读对应的 `SKILL.md`。技能不能扩大任务授权。遇到实质冲突时说明原因，解决后再做依赖该决定的工作。其余工作继续。
+- 最后复核全部差异，检查范围、正确性、过期实现和文档。报告实际执行的检查、失败和未覆盖项，不把未做的验收记为通过。
+- 仓库文档只保留当前使用方法、架构、开发命令和长期维护规则。PR 标题简短，正文和进度评论只列问题与修复，面向不了解内部背景的贡献者。技术评审结论和验收证据放在对应 PR 评论。省略对话、调试流水、个人路径及内部协作细节。
 
-- Establish the intended outcome and observable acceptance criteria. Check the
-  actual code and current behavior before choosing an implementation. Treat
-  issue descriptions and review suggestions as hypotheses to verify.
-- Preserve unrelated work. Keep changes focused, remove superseded code and
-  state, and prefer existing libraries and platform behavior over new machinery.
-- Keep interfaces small and explicit. Separate reusable logic from platform
-  adapters; explain compatibility changes and provide a migration when needed.
-- Use dedicated patch/edit tools for text changes. Use a programmatic rewrite
-  only when the transformation itself requires parsing or computation; explain
-  why and inspect its diff. Convenience or file count alone is not a reason.
-- Report the checks actually run, failures and material gaps; never claim an
-  unperformed acceptance check.
-- Check pinned tools and components before setup. Obtain approval for local
-  installs or upgrades, including automatic downloads. Give the version,
-  purpose and destination.
-- Run `pre-commit run --all-files`. For browser changes, follow the
-  [project guide](docs/project.md) to build the CLI and fixtures and run
-  the headless suite.
-- Use Cargo's default workspace `target/` directory for builds.
-- Review the final diff for correctness, scope, stale code and documentation.
-- Keep PR titles short. PR bodies and PR progress comments contain only
-  problem and fix lists for contributors without internal context. Omit
-  conversations, debugging history and piles of implementation details. Put
-  technical review findings in comments on the corresponding PR. Repository
-  docs retain current usage, development commands, architecture and long-term
-  maintenance rules; keep personal paths and internal coordination out.
+## 验证原则
 
-## Testing
+- 使用项目锁定的工具链和依赖。运行格式化检查、静态检查、相关测试和规定的全部检查。通过后只因新改动、失败或尚未排除的风险扩大或重复验证。
+- 优先复用现有检查、定向冒烟测试和真实输入输出。临时工具、一次性脚本和实验通常直接运行验证，修复实际发现的问题。
+- 只为重要且易出错的行为加单元测试。测试可观察结果与失败边界，避免逐字段核对内部状态、复述实现或遍历每个分支。简单、可逆、影响小的改动不加单元测试。实现复杂、文件处理、配置校验或调用网络接口本身均不足以成为加测理由。
+- 修改相关逻辑时，精简或删除重复、失效、脆弱的测试，包括重复验证框架和共享库自身行为的测试。保留必要的回归覆盖。
+- 验证使用合成或可丢弃的数据和隔离目录。操作桌面、真实截图、写剪贴板、修改登录项和安装软件均须有对应授权。模拟测试不能证明原生行为。
 
-- Do not add unit tests for simple, reversible, low-impact changes, or tests that
-  merely restate the implementation.
-- Add unit tests only for important, error-prone behavior. Implementation
-  complexity, file processing, configuration validation or GitHub requests alone
-  do not justify adding tests.
-- Test observable behavior and failure boundaries, not a copy of the
-  implementation. Focus on inputs and outputs; avoid checking internal fields
-  one by one, implementation details or every conditional branch.
-- Prefer existing checks, targeted smoke tests and verification with real inputs
-  and outputs.
-- Temporary tools, one-off scripts and experimental helpers usually need no new
-  unit tests. Validate them by running them and fix issues found in actual use.
-- When changing related logic, simplify or remove redundant, obsolete or brittle
-  tests, including tests that repeat behavior already handled by shared libraries
-  or frameworks.
-- Run the project's formatter, lint and relevant tests. Keep tests appropriate
-  to the change and run the project's required checks. Once relevant checks
-  pass, broaden or repeat testing only for new changes, failures or unresolved
-  concerns.
+## 本仓库必做检查
 
-## Git, checks and publication
+- 运行可能自动下载工具的命令前先检查已有版本和组件。安装或升级本地工具须先说明版本、用途和位置，取得明确批准。
+- 构建使用工作区默认的 `target/`。运行 `pre-commit run --all-files`。浏览器相关改动按[构建与测试](docs/project.md#构建与测试)构建 CLI 和测试应用，运行无头浏览器套件。
+- 修改技能后完成[技能验证](docs/project.md#技能验证)。保持技能自包含，不要求项目安装 GitHub App、共享凭据或接入集中同步服务。
 
-- Use [Semantic Versioning 2.0.0](https://semver.org/) for project releases.
-  Define the public compatibility contract and select the version based on
-  changes to it. Use a prerelease such as `1.0.0-alpha.1` before committing to
-  the stable contract. Published versions and their contents are immutable.
+## 提交、合并与发布
 
-- Protected branches change through pull requests. Do not push directly or
-  bypass required checks, hooks or branch protections. Each PR here requires
-  a human's explicit approval of its final diff in chat or GitHub after checks
-  pass. Drafting instructions is not merge approval; further changes require
-  renewed approval.
-- Use Conventional Commits: `type(scope): description`, with optional scope and
-  `!` for breaking changes. Describe incompatible changes and migration in the
-  body. Use short branches and focused PRs; link existing issues when relevant.
-- Use the repository's pre-commit hooks and preserve hooks managed by other
-  tools. Review any formatter changes before retrying a commit. Local hooks are
-  a convenience; trusted required checks enforce policy on GitHub.
-- Ordinary changes and merges do not authorize a release, release-version bump, tag,
-  crate publication, distribution upload or paid service. Perform those only
-  when explicitly requested. Keep publication credentials out of PR workflows.
-- Verify external actions are within the user's authorization. Stop for missing
-  authorization or a material conflict, while continuing independent work.
-- Follow the [release checks](docs/project.md#virtual-desktop-release) for
-  the merged commit, both final SHA-256 files and the pinned macOS signature.
-  Never publish test artifacts.
+- 受保护分支只能通过 PR 修改。**每个 PR 的检查通过后，必须由人工在对话或 GitHub 明确批准最终差异。** 之后有新改动须重新批准。起草规则、修改代码或允许开 PR 不等于批准合并。
+- 使用简短的 `codex/` 分支，保持 PR 聚焦，关联已有问题。GitHub 的必需检查负责强制执行合入规则。
+- 使用 Conventional Commits，格式为 `type(scope): description`，范围可省略。破坏性变更加 `!`，正文说明不兼容点和迁移方式。
+- 安装本地提交钩子时保留其他工具管理的钩子，包括安全和 Git LFS 检查。核对格式化改动后再提交。不得绕过钩子、必需检查或分支保护。
+- 采用[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)，明确公共兼容性约定。预发布显式标记，例如 `1.0.0-alpha.1`。已发布版本和文件不可替换。
+- 版本号变更、打标签、发版、发布软件包、上传分发文件和使用付费服务均须明确授权。普通开发和合并授权不包含这些操作。执行外部操作前核对授权范围。
 
-## Secrets, data and dependencies
+## 凭据、数据与依赖
 
-- Never commit credentials, private keys, tokens, personal data, private
-  screenshots, local configuration, caches or build output. Do not print them
-  in logs, PRs, artifacts or error reports. Use protected secret storage with
-  minimal scope. If a secret is exposed, stop propagation and report it for
-  revocation; deleting a file does not revoke a credential.
-- Check dependencies' licenses and preserve required copyright and attribution.
-  Pin workflow actions to full commit SHAs; use minimal permissions, finite
-  timeouts and immutable source revisions for shared automation.
-- Keep secrets out of untrusted PR execution. The repository setup skill does
-  not require a GitHub App or credentials for other projects.
-- Respect user data and system permissions. Tests use generated or disposable
-  data and isolated destinations. Desktop interaction, real screenshots,
-  clipboard writes, login items and installation require appropriate task
-  authorization; simulated UI tests do not prove native platform behavior.
+- 禁止提交凭据、私钥、令牌、个人数据、私人截图、本地配置、缓存和构建产物。不得将这些敏感内容写入日志、PR、构建附件或错误报告。凭据仅存放于最小授权范围的受保护存储。发现泄露立即停止传播并报告以便吊销。删除文件不能撤销凭据。
+- 检查依赖许可，保留必要的版权和署名。外部 Actions 固定到完整提交 SHA，共享自动化使用不可变版本、最小权限和有限超时。PR 不得接触发布凭据，不向不受信任的任务提供任何密钥。
+- 发版按[Virtual Desktop 发布流程](docs/project.md#virtual-desktop-发布)核对合并提交、两份最终 SHA-256 和指定的 macOS 签名。禁止发布测试归档。
 
-## Maintaining reusable resources
+## 维护可复用资源
 
-- Skills that create repositories or update project instructions are invoked
-  explicitly by a human. Do not run them as a consequence of ordinary coding.
-- Read the existing project before proposing changes. Preserve project-specific
-  requirements and working checks; resolve conflicting requirements with the
-  user rather than replacing them with a template.
-- Keep skills self-contained and instructions focused. Use templates only where
-  they save repeated work. Repository setup must not introduce synchronization,
-  repository inventories or central managed-file enforcement.
-- Follow the [skill validation cases](docs/project.md#skill-validation) after
-  changing a skill. Preserve the target project's review and publishing rules.
-- Add reusable tools for demonstrated needs. Keep independent products in their
-  own repositories. Document actual inputs, outputs and checks; do not create
-  speculative frameworks or empty resource directories.
-- Add Virtual Desktop compatibility only when the consumer's existing application and
-  host behavior can run without Virtual Desktop-specific branches, adapters, or
-  registrations beyond the standard Web entry point. This applies to host code
-  as well as shared UI. Native application menus and status items that would
-  require a separate Virtual Desktop integration are outside the scope of support.
+- 只有人工明确调用时，才用仓库初始化技能新建项目或更新项目规范。先读目标项目，保留其特有要求、有效检查、评审和发布规则。与模板冲突时先解决分歧。
+- 工具和模板应解决已验证的重复需求，写清用途、输入、输出、依赖和验证方法。不添加空目录、假想框架、消费方清单、同步机制或集中强制管理。
+- Virtual Desktop 只接入现有应用和宿主通过标准 Web 入口即可支持的能力。共享界面和宿主不得增加专属分支、适配器或注册流程。需要单独接入的原生菜单、菜单栏和状态项留在原生平台。

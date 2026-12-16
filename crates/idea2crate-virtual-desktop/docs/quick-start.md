@@ -31,7 +31,7 @@ macOS 的 `bin/i2app` 现在使用独立的固定自签名证书，尚未经过 
 新桌面默认使用潮汐壁纸。可在 System Settings 的 Appearance 中切换主题、壁纸预设或选择自己的图片。
 
 下面的完整桌面示例用 [Virtual Desktop 标准库](#用标准库读写挂载文件) 构建，
-让 Notes 和 Files 可以读写挂载文件。
+使记事本和文件管理器能读写挂载文件。
 
 ```sh
 cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
@@ -62,20 +62,20 @@ wasm=target/wasm32-unknown-unknown/release
 以上命令从仓库根目录运行，预装包输出到 `target/release/apps/`。
 也可运行 `run notes.i2app files.i2app`
 在同一桌面提供多个应用，通过桌面或 Dock 图标打开。
-只有随宿主加载的 Notes、System Settings、Task Manager、App Manager 和 Files 是受保护的内置应用。
+只有随宿主加载的 记事本、系统设置、任务管理器、应用管理器和文件管理器 是受保护的内置应用。
 [系统设置](../../../apps/system-settings/)可以更换壁纸和查看宿主版本。
 [桌面工具](../../../apps/desktop-tools/)包括任务管理器、应用管理器和文件管理器，
 各自打包安装。任务管理器可切换或结束应用。应用管理器可安装、替换和卸载普通应用，
 也包括由 `run` 指定的应用。卸载只作用于当前桌面，刷新后从本次启动配置重新加载。
 
-Notes 通过 [统一的文件选择接口](../../idea2crate-file-dialog/) 打开和另存为。
+记事本通过[统一的文件选择接口](../../idea2crate-file-dialog/) 打开和另存为。
 虚拟桌面显示系统文件选择窗口，原生应用调用对应操作系统的对话框，独立导出的 Web 页面使用共用的 egui 对话框。
 应用用 `FileDialog::new` 发起选择，在每次绘制时通过 `show` 接收路径、取消或错误。选择完成后，应用使用 `std::fs` 读写文件。
 本地多应用桌面里的应用在同一页面共享 `/workspace` 下新建的文件。
 包内资源和命令行挂载保留各自的路径，同名的顶层挂载在当前应用内优先。
-例如在 Notes 中把文本另存到工作区，再从 Files 双击该文件即可交给 Notes 编辑。
+例如在记事本中把文本另存到工作区，再从文件管理器双击该文件即可继续编辑。
 已有打开的文档会获得焦点，其他文档可以留在各自的窗口中。
-宿主转交工作区路径，Notes 用标准 Rust 文件接口读取；Snip2Pin 仍读取自己包里的 `ocr/`。
+宿主转交工作区路径，记事本用标准 Rust 文件接口读取。各应用仍可单独读取自己的包内资源。
 共享文件只保存在当前桌面页面内存，关闭单个应用后仍可从同一桌面打开。
 刷新、关闭页面或另开标签页时，从空的共享层开始。
 单应用静态导出可使用该应用的内存文件系统。
@@ -111,7 +111,7 @@ cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-
 
 第一次构建需要工具链声明的 `wasm32-unknown-unknown` target。启动时会打印监听信息，
 例如 `Serving HTTP on 127.0.0.1 port 8080 (http://127.0.0.1:8080/) ...`。
-打开括号里的地址，从桌面或 Dock 打开 Notes。用 `run -p 0` 可选用空闲端口，
+打开命令打印的网址，从桌面或 Dock 打开记事本。用 `run -p 0` 可选用空闲端口，
 以便同时启动多个进程。也可以让多个 BrowserContext 共用一个服务，资源响应可并行处理，
 每个页面仍有独立的 App 和内存剪贴板。
 
@@ -134,7 +134,7 @@ Virtual Desktop 将标准 `show_viewport_deferred` 的子窗口显示在同一�
 该能力就不纳入 Virtual Desktop 支持范围，仍在对应原生平台验证。
 文本提示直接关联控件，如 `desktop::tooltip(&button, "在新窗口中新建笔记")`。
 子窗口里的提示由宿主在桌面上用 egui 绘制，可以超出子窗口边界。
-根窗口和原生构建使用 egui 的窗口内提示。参见 [Notes 工具栏](../../../examples/notes/src/app.rs)。
+根窗口和原生构建使用 egui 的窗口内提示。参见 [记事本工具栏](../../../examples/notes/src/app.rs)。
 已有的 `X11WindowType::Tooltip` 延迟视口仍可用。独立浮层需要指定位置和尺寸，
 设置 `with_active(false)` 和 `with_mouse_passthrough(true)`，让鼠标继续操作下方窗口。
 
@@ -146,10 +146,10 @@ Virtual Desktop 将标准 `show_viewport_deferred` 的子窗口显示在同一�
 `Context::viewport_rect()`。独立网页用标准 `application-name` 元信息提供窗口名称。
 可安装应用使用包内的名称和图标。
 
-Notes 的 `src/main.rs` 用同一个 `create_app()` 生成两个入口，原生调用 `eframe::run_native`，
+记事本的 `src/main.rs` 用同一个 `create_app()` 生成两个入口，原生调用 `eframe::run_native`，
 WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库根目录运行
 `cargo run --release --locked -p virtual-desktop-notes` 可打开原生窗口。
-见 [Notes 完整示例](../../../examples/notes/)。
+见 [记事本完整示例](../../../examples/notes/)。
 
 ## 2. 在自己的项目接入
 
@@ -432,7 +432,7 @@ Service Worker 会补充隔离响应头并自动重载一次。
   项目使用 Git 补丁时，在自己的 workspace 中统一 `[patch.crates-io]`。
 - 原生专属依赖按 target 限制，Web 入口提供浏览器实现或生成的测试数据。
 
-已有 `src/main.rs` 的项目可以沿用二进制目标，见 [Notes 的入口](../../../examples/notes/src/main.rs)。
+已有 `src/main.rs` 的项目可以沿用二进制目标，见 [记事本的入口](../../../examples/notes/src/main.rs)。
 把原来传给 `eframe::run_native` 的闭包提取为 `create_app()`，继续使用原生窗口选项。
 在文件开头加 `#![cfg_attr(target_arch = "wasm32", no_main)]`，把原生 `main()` 限定为非 WASM 目标，
 给工厂加 `#[cfg_attr(target_arch = "wasm32", idea2crate_virtual_desktop::wasm_bindgen)]`。
@@ -462,19 +462,27 @@ BrowserContext 中分别修改姓名并点击不同次数的 **Increment**。分
 curl -fS http://127.0.0.1:49152/client.mjs -o client.mjs
 ```
 
-以 Notes 为例，脚本通过普通输入驱动应用，再等待保存结果。
+下面的脚本在记事本里输入文字，再确认「新建」会打开另一个空白文档。`browser` 是已启动的 Playwright 浏览器，`demoUrl` 是[记事本示例](https://idea2crate.github.io/Idea2Crate/examples/notes/)或本地记事本页面的网址。
 
 ```js
 import {VirtualDesktopPage} from './client.mjs';
 
 const context = await browser.newContext();
-const page = await context.newPage();
-await page.goto(demoUrl);
-const app = new VirtualDesktopPage(page);
-await app.ready();
-await app.control('TextInput', 'Title').fill('Next idea');
-await app.control('Button', 'Save').click();
-await app.waitForSnapshot(state => state.controls.some(control => control.label === 'Saved: Next idea'));
+try {
+  const page = await context.newPage();
+  await page.goto(demoUrl);
+  const app = new VirtualDesktopPage(page);
+  await app.ready();
+  const editor = app.byKey('NoteText');
+  await editor.fill('Next idea');
+  const {window: first, value} = await editor.read();
+  if (value !== 'Next idea') throw new Error('正文没有更新');
+  await app.byKey('New', {windowId: first}).click();
+  await app.waitForSnapshot(({controls}, id) =>
+    controls.some(c => c.key === 'NoteText' && c.window !== id && c.value === ''), first);
+} finally {
+  await context.close();
+}
 ```
 
 `ready()` 自动连接虚拟桌面的应用窗口。页面刷新或重新打开窗口后，同一个客户端再次调用
@@ -489,10 +497,10 @@ await app.waitForSnapshot(state => state.controls.some(control => control.label 
 使用 `VirtualDesktopPage` 操作桌面图标、应用窗口和 egui 控件。
 关闭主窗口后，可以点击同名桌面图标恢复。
 要并行启动不同应用包，分别运行 `i2app run`，
-默认由系统分配不同端口。
+用 `-p 0` 让系统分配不同端口。
 
 每个 Agent 使用独立 BrowserContext 和页面。同名控件使用
-`{window: 'Project brief'}` 限定范围。输入通过浏览器鼠标和键盘发送，
+`byKey(key, {windowId})` 或 `control(role, name, {window: title})` 限定范围。输入通过浏览器鼠标和键盘发送，
 观察桥接没有业务数据修改方法；未启用的重置接口不会出现。
 
 预装应用名称随浏览器语言显示中文或英文。右键点击桌面空白处可以打开文件管理器或系统设置，

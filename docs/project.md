@@ -1,223 +1,89 @@
-# Shared tools and skills development
+# Idea2Crate 开发指南
 
-Canonical repository: <https://github.com/Idea2Crate/Idea2Crate>.
-This repository contains reusable tools, skills and templates. It is not a
-central policy service. Repository setup skills are explicitly invoked.
+[主仓库](https://github.com/Idea2Crate/Idea2Crate)维护 Virtual Desktop 和可复用技能。贡献规则见 [AGENTS.md](../AGENTS.md)。独立应用各自维护项目说明、检查和发布流程。
 
-- `skills/idea2crate-repo-setup/`: the entry point, invocation metadata, baseline
-  asset and license needed to create or update a project's development setup.
-- `skills/idea2crate-virtual-desktop/`: guidance for sharing application
-  initialization and handling Virtual Desktop compatibility exceptions.
-- [`crates/idea2crate-virtual-desktop/`](../crates/idea2crate-virtual-desktop/): reusable egui observations, browser clipboard/reset,
-  virtual desktop, optional Web launcher and CLI.
-- `crates/idea2crate-virtual-desktop-macros/`: the launcher attribute that exports the browser
-  entry from an eframe App factory.
-- `crates/idea2crate-file-dialog/`: a shared Open/Save interface and directory
-  listing backed by `std::fs`. Its `src/platform/` adapters own native and browser
-  choosers and wake the right viewport when a file job completes.
-- `crates/idea2crate-ui/`: shared localized labels and accessibility identifiers
-  for bundled Rust apps. The browser shell keeps its labels in `i18n.mjs`.
-- `examples/notes/`: a plain-text editor that shares its UI, file picker and
-  file operations between native and WASM.
-- [`apps/system-settings/`](../apps/system-settings/): an independently packaged UI for the desktop settings API.
-- `apps/desktop-tools/`: independent Task Manager, App Manager and Files packages.
-- `tests/browser/`: end-to-end coverage through the actual CLI and packaged
-  applications. `fixtures/startup-failure/` checks constructor errors and nested
-  JS module packaging.
-- `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`: the Rust workspace and its
-  reproducible development toolchain; this workspace has no application dependency.
-- `AGENTS.md`: this repository's own instructions, independently maintained.
-- `.pre-commit-config.yaml`: this repository's checks, not an exported profile.
-- `hooks/check_secrets.py`: a local credential-pattern guard. It complements
-  GitHub secret scanning and push protection, not a complete secret scanner.
-- `tests/test_secrets.py`: the existing observable credential rejection check.
+## 从哪里改
 
-Keep installed skills self-contained: their references and assets must live
-inside the skill directory. Do not introduce a dependency on a sibling checkout,
-consumer list or privileged service. The setup skill uses a template as advice,
-then adapts the result to the target repository. It must not silently reconfigure
-branch protections or change the user's existing hooks.
-
-Use the pinned Rust toolchain, Node.js 24, Python 3.11+ and pre-commit 4.7.0 for
-development. Install the local hooks with
-`pre-commit install`, then run `pre-commit run --all-files`. If another tool owns
-`core.hooksPath`, use its supported integration; preserve security and LFS hooks.
-CI runs these checks in one Ubuntu `verify` job, which is required for merging.
-The credential guard itself uses Python 3.9+ and the standard library.
-
-## Virtual Desktop architecture
-
-Paths in this table start at `crates/idea2crate-virtual-desktop/`.
-
-| Path | Ownership |
+| 目录 | 职责 |
 | --- | --- |
-| [`src/observe.rs`](../crates/idea2crate-virtual-desktop/src/observe.rs), [`src/desktop.rs`](../crates/idea2crate-virtual-desktop/src/desktop.rs) | Shared egui observations, session state and desktop operations. |
-| [`src/platform/`](../crates/idea2crate-virtual-desktop/src/platform/) | Selects local or browser handling for capture, clipboard writes and pointer input. The local backend reads the egui canvas. |
-| [`src/platform/browser/`](../crates/idea2crate-virtual-desktop/src/platform/browser/) | Browser launcher, bridge, viewport handling and window composition. The crate exposes browser APIs through `web`. |
-| [`src/platform/browser/assets/`](../crates/idea2crate-virtual-desktop/src/platform/browser/assets/), [`src/platform/browser/sysroot/`](../crates/idea2crate-virtual-desktop/src/platform/browser/sysroot/) | Shipped HTML and JavaScript, plus the Wasm implementations behind Rust's `std::fs` and `std::thread`. The supported build script is [`sysroot/build.py`](../crates/idea2crate-virtual-desktop/sysroot/build.py). |
-| [`src/bin/i2app/`](../crates/idea2crate-virtual-desktop/src/bin/i2app/) | CLI dispatch and shared assets. `package/` builds and reads bundles, `serve/` serves the desktop and its apps on one HTTP listener, and `site/` exports standalone app pages. |
+| [Virtual Desktop](../crates/idea2crate-virtual-desktop/) | 共享 egui 控件观测、桌面会话和操作、浏览器启动器及 CLI |
+| [启动宏](../crates/idea2crate-virtual-desktop-macros/) | 从 eframe 应用工厂导出 Web 入口，与启动器配套发布 |
+| [文件对话框](../crates/idea2crate-file-dialog/) | 共享打开、另存为和目录枚举，平台适配器在任务完成时唤醒目标窗口 |
+| [内置应用界面](../crates/idea2crate-ui/) | Rust 应用的多语言标签和无障碍标识。桌面外壳使用 `i18n.mjs` |
+| [记事本](../examples/notes/) | 原生和浏览器共享界面、文件选择与 `std::fs` 的示例 |
+| [系统设置](../apps/system-settings/) 和[桌面工具](../apps/desktop-tools/) | 分别打包的系统设置、任务管理器、应用管理器和文件管理器，按权限调用桌面接口 |
+| [浏览器测试](../tests/browser/) | 用真实 CLI 和应用包跑交互，`fixtures/startup-failure/` 覆盖构造失败和嵌套 JS 模块 |
+| [技能](../skills/) | [项目初始化](../skills/idea2crate-repo-setup/SKILL.md)与[桌面接入](../skills/idea2crate-virtual-desktop/SKILL.md) |
 
-`workspace-capture.mjs` owns capture permissions, frame collection and composition for each workspace. It shares RGBA validation with guest icons.
+## 宿主与应用边界
 
-The CLI maps browser source assets to public paths such as `/client.mjs` and
-`/launch.mjs`. Keep these URLs and linked JS module paths stable when moving sources.
-System Settings, Task Manager, App Manager and Files use the permission-gated
-desktop API from their own installable packages. Files and the file chooser
-share directory enumeration. The virtual desktop owns the chooser and requests
-directory entries from each app's filesystem. Native windows use the operating
-system dialog through rfd. Standalone Web exports use the shared egui fallback.
-To open a file from Files, the desktop sends the selected
-workspace path to Notes as egui file input. Notes opens it using standard Rust I/O.
-The desktop document owns the writable workspace, clipboard and window composition. Each
-app runs its Rust UI on a dedicated Worker and draws into an OffscreenCanvas
-transferred from the desktop. The page owns browser input and monitors each
-app for stalls. App Workers schedule frames on demand.
-The desktop background canvas renders the wallpaper and shortcuts. Captures
-read that same surface and composite visible app windows in desktop stacking order.
-Package and command-line mounts use app-local copy-on-write. The threaded
-standard library starts with a manifest of mount paths and sizes. Reads on an
-app's UI Worker or a Rust background thread fetch only the requested byte
-ranges while the desktop and other apps keep responding.
-The HTTP host reads live file sizes when it serves a mount manifest. Each
-desktop page reuses its app manifests, icons and cached ranges of packaged files.
-A page reload requests fresh metadata and resource URLs. Live file contents
-are read without HTTP caching.
-The `apps/` directory next to a built `i2app` executable contains preinstallable
-packages. The workspace's `apps/` directory contains application source.
+以下路径相对 [Virtual Desktop 库](../crates/idea2crate-virtual-desktop/)。
 
-## Build and test Virtual Desktop
+- `src/observe.rs` 和 `src/desktop.rs` 提供共享接口。`src/platform/` 选择原生或浏览器实现，处理截图、剪贴板、指针和提示。原生后端读取 egui 画布。
+- `src/platform/browser/` 管理启动、桥接、视口和窗口合成，通过 `web` 导出浏览器接口。`assets/` 放随包交付的 HTML 和 JS，`sysroot/` 实现 WASM 的 `std::fs` 和 `std::thread`。构建入口为 [sysroot/build.py](../crates/idea2crate-virtual-desktop/sysroot/build.py)。
+- `src/bin/i2app/` 下的 `package/` 读写包，`serve/` 在同一端口提供桌面和应用，`site/` 导出静态站点。移动源码时保持 `/client.mjs`、`/launch.mjs` 和引用的模块网址稳定。CLI 旁的 `apps/` 装预置包，仓库的 `apps/` 存放源码。
 
-Root `cargo build` selects the Virtual Desktop library through `default-members`.
-Build the independent apps, demos and browser fixture explicitly with `-p`, or
-include them with `--workspace`. They share the workspace lockfile.
+桌面页面管理输入、窗口、工作区和剪贴板，监测应用是否失去响应。每个应用的 Worker 按需绘制到 OffscreenCanvas。背景画布绘制壁纸和快捷方式。`workspace-capture.mjs` 负责截图授权、收集帧和按堆叠顺序合成可见窗口，和应用图标共用 RGBA 校验。
 
-Rust hooks run formatting, WASM Clippy and native CLI Clippy.
-`i2app run` serves the desktop and its apps from one origin on one port.
-The HTTP file handler accepts GET and HEAD and streams requested byte ranges
-from stored ZIP entries or read-only mount handles. The access log goes to
-stderr. The desktop page manages app windows, runtime file changes and locally
-installed packages in the browser. A browser reload resets that page state and
-uses fresh resource URLs. App scripts use the browser cache, and the page reuses
-each app's compiled WASM module when it starts a new Worker.
-Local package installation uses a Service Worker on HTTPS or loopback. Run
-trusted packages because apps and the desktop share an origin.
-CI builds the Virtual Desktop CLI and WASM fixtures in release mode. It passes the raw WASM to
-`pack`, which uses the matching official `wasm-bindgen` to generate bindings in
-a temporary directory and writes one `.i2app` file per app. The browser suite
-serves those bundles with `run` in an isolated directory without build tools.
-It also runs raw WASM with `wasm-bindgen` available to cover the
-local development entry point. It exports prebuilt bundles with no build tools
-and opens the static desktop under a URL prefix to verify relative asset loading.
-The installable desktop regression drops a package into the shell, launches
-Notes and System Settings on the same origin, and verifies
-appearance changes and manually installed packages reset on reload.
-Run the repository browser suite with `npm test --prefix tests/browser` after
-building those artifacts in `target/`. Keep test harness code and fixtures in
-`tests/browser/` and check the shipped assets with `cargo package --list -p idea2crate-virtual-desktop`.
-Run the main suite with the ordinary Cargo WASM fixtures first. Build Notes with
-the [Virtual Desktop sysroot](../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件)
-for the separate file I/O check. From the repository root, run
-`node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm`
-to verify `std::fs` across live, packaged and exported mounts and verify isolation on the static site.
-With the threaded Notes and Files bundles installed in the CLI's adjacent `apps/`
-directory, run `node tests/browser/shared-files.mjs URL` against `i2app run` to check
-cross-app file opening, Notes windows, vertical resizing, tab isolation, refresh
-and the absence of HTTP file writes.
-Desktop windows and standalone pages reuse the same App factory, observation
-protocol and viewport rendering.
+文字提示调用 `desktop::tooltip(&response, text)`，由宿主在桌面范围内排版。独立浮层继续用 egui 延迟视口。宿主支持 `with_mouse_passthrough` 和 `ViewportCommand::MousePassthrough`。兼容已有的 `X11WindowType::Tooltip` 视口，需指定位置、大小、`with_active(false)` 和鼠标穿透。
 
-Attach text hints with `desktop::tooltip(&response, text)`. The host paints
-child hints on the desktop with egui so a narrow child cannot clip the label.
-Use egui deferred viewports for independent overlays. The host honors
-`ViewportBuilder::with_mouse_passthrough` and `ViewportCommand::MousePassthrough`.
-An `X11WindowType::Tooltip` viewport with explicit position and size is presented
-as a tooltip on the desktop, outside the owner's clip. Set `with_active(false)`
-and enable pointer passthrough for a non-interactive hint.
-Build and run commands live in the crate's [quick start](../crates/idea2crate-virtual-desktop/docs/quick-start.md).
-Keep the browser library independent of consumers, including their manifests,
-native services and build commands. Dependents select their own compatible egui
-source. Do not rely on a consuming workspace to enable required Cargo features.
+文件管理器和文件选择器共用目录枚举。桌面向应用文件系统请求目录项，打开文件时把工作区路径作为 egui 文件输入交给记事本。原生选择器使用 rfd，单应用静态页面使用 egui。浏览器库不依赖消费项目的清单、原生服务、构建命令或额外启用的 Cargo 特性。应用选择兼容的 egui 来源。
 
-## Virtual Desktop documentation and Wiki
+### 文件、缓存与隔离
 
-Keep the guides in the crate directory and review interface and documentation
-updates in the same pull request. The GitHub Wiki home template is
-[`docs/wiki/Home.md`](wiki/Home.md). Copy its links to the Wiki when updating a
-release. The home page points to these guides and examples:
+- HTTP 服务只接受 GET 和 HEAD，从存储模式的 ZIP 或只读挂载按范围传输，访问日志写入标准错误。实时挂载生成清单时读取当前大小，内容不走 HTTP 缓存。
+- 包和命令行挂载按应用写时复制。线程版标准库先读取路径与大小清单，应用 Worker 和 Rust 后台线程按需请求字节范围。每页复用清单、图标、包文件片段及编译后的 WASM。
+- 浏览器可缓存应用脚本。刷新后工作区和临时安装重置，重新加载元数据和资源网址。安装本地包使用 Service Worker，要求 HTTPS 或回环地址。同源应用可接触工作区，只运行可信包。
 
-- **Quick start.** Build, run and integrate an existing egui app in the
-  [quick start](../crates/idea2crate-virtual-desktop/docs/quick-start.md).
-- **Packaging and hosting.** Find `pack`, `run`, file mounts and publishing in
-  the quick start, and the exported files and bootstrap order in the
-  [static site layout](../crates/idea2crate-virtual-desktop/docs/static-site.md).
-- **Agent UI testing.** Find the browser client, snapshot protocol and reset
-  behavior in the [crate README](../crates/idea2crate-virtual-desktop/README.md), with
-  a browser demo in [Notes](../examples/notes/).
-- **Compatibility.** Link to the supported desktop APIs in the quick start.
-  Distinguish browser simulations from behavior verified on a native machine.
+## 构建与测试
 
-## Virtual Desktop release
+开发使用 [Rust 工具链](../rust-toolchain.toml)、Node.js 24、Python 3.11 及以上和 pre-commit 4.7.0。`wasm-bindgen` CLI 版本须匹配 `Cargo.lock`，打包另需 cargo-about 0.9.2。宿主库是默认成员，独立应用用 `-p` 或 `--workspace` 显式构建。
 
-1. Review the launcher, macro, lockfile, quick start, site links and notes in
-   one PR. `Virtual Desktop archives` checks both packages, apps, licenses,
-   sysroots and CLI versions without release credentials. Local and PR macOS
-   builds use ad-hoc signatures.
-2. For an authorized release, dispatch that workflow on the reviewed `main`
-   commit. Match the run SHA before approving the main-only `release`
-   environment. Require a reviewer. Only the signing step receives its
-   encrypted PKCS#12 and password (`MACOS_SELF_SIGNED_P12_BASE64`,
-   `MACOS_SELF_SIGNED_P12_PASSWORD`). Stop on missing or mismatched identity.
-   Rotation requires a reviewed fingerprint change and release notes.
-3. Take only `i2app-linux-x64` and `i2app-macos-arm64` from that successful run.
-   Check each SHA-256, extract on its target and run `bin/i2app --version`.
-   Verify macOS with `bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`.
-4. Publish both archives and checksum files at that commit. Check the public
-   downloads, Notes demo and release links. Never replace published files.
+安装钩子用 `pre-commit install`。已有 `core.hooksPath` 时使用原工具的集成方式，保留安全和 LFS 钩子。[本地检查](../.pre-commit-config.yaml)涵盖格式、WASM 和原生 Clippy、凭据模式及其回归。凭据检查脚本只需 Python 3.9 及以上标准库，不能替代 GitHub 密钥扫描和推送保护。Ubuntu 的 [verify](../.github/workflows/ci.yml) 是合并必需检查。
 
-For local packaging, use an empty output directory.
+在仓库根目录按顺序执行，先用普通 WASM 构建。浏览器依赖和 Chromium 的准备步骤见上述 CI。所有构建使用默认 `target/`。
 
 ```sh
-bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives
+pre-commit run --all-files
+cargo check --locked --workspace --lib --all-features
+cargo check --release --locked -p virtual-desktop-notes
+cargo clippy --release --locked -p virtual-desktop-notes -p virtual-desktop-tools --target wasm32-unknown-unknown -- -D warnings
+cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
+cargo build --release --locked -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools -p virtual-desktop-startup-failure --target wasm32-unknown-unknown
+npm test --prefix tests/browser
+cargo package --list -p idea2crate-virtual-desktop
 ```
 
-The `Virtual Desktop Pages` workflow builds the public landing page and Notes
-from the same source. Pull requests build an artifact. A successful build from
-`main` can deploy to the `github-pages` environment. To preview that artifact
-locally, build with the `pages` mode and serve it at an HTTP loopback address.
+测试从原始 WASM 生成绑定和单文件包，覆盖本地运行、无构建工具的隔离目录、子路径静态导出、拖放安装、应用切换和刷新重置。然后按[标准库说明](../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件)重建记事本，运行文件测试。
 
-## Virtual Desktop package rehearsal
+```sh
+node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
+```
 
-The launcher and its macro are released as a matching pair. For a local
-first-release rehearsal, use a disposable workspace copy and set
-`publish = ["crates-io"]` in both crate manifests there. Package them together
-so Cargo can resolve the unpublished macro using its temporary registry. The
-offline verifier can report `no hash listed` for that macro. Verify the
-extracted packages as described below.
+将线程版记事本和文件管理器放入 CLI 旁的 `apps/`，在 `i2app run` 启动的桌面上用 `node tests/browser/shared-files.mjs URL` 验证跨应用打开文件、独立窗口、纵向调整、标签隔离、刷新和无 HTTP 写入。
+
+## Virtual Desktop 发布
+
+1. 同一 PR 核对启动器、宏、锁文件、[快速入门](../crates/idea2crate-virtual-desktop/docs/quick-start.md)、站点下载链接和发布说明。更新[Wiki 首页模板](wiki/Home.md)并在发布时同步链接。[归档工作流](../.github/workflows/virtual-desktop-archives.yml)在无发布凭据的情况下检查两个包、应用、许可、标准库和 CLI 版本。PR 和本地 macOS 包使用临时签名。
+2. 获得发版授权后，在已审查的 `main` 上手动运行归档工作流。核对任务的完整提交后，由指定审核人批准仅限 `main` 的 `release` 环境。只有签名步骤可读加密 PKCS#12 和口令，分别存于 `MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。缺失或身份不符时停止。轮换证书必须评审指纹变更并写入发版说明。
+3. 只取本次成功运行的 `i2app-linux-x64` 和 `i2app-macos-arm64`。逐包核对 SHA-256，在对应平台解压并运行 `bin/i2app --version`。macOS 另执行 `bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`。
+4. 用同一提交发布两个归档和两份校验文件。重新下载并核对公开文件、记事本演示、发布与安全链接。禁止替换已公开文件。
+
+本地试打包时使用空目录。执行 `bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives`。用 `pages` 模式构建[演示站点](../crates/idea2crate-virtual-desktop/docs/static-site.md)，再通过本机回环 HTTP 预览。Pages 在 PR 上只构建，主分支构建成功后可部署到 `github-pages`。
+
+### 可选的 crates.io 打包预演
+
+只在临时副本里将库和宏的清单设为 `publish = ["crates-io"]`，让 Cargo 用临时注册表一起解析尚未发布的宏。离线核验可能提示宏缺少哈希，因此需另行验证解压结果。
 
 ```sh
 cargo package --locked --no-verify -p idea2crate-virtual-desktop -p idea2crate-virtual-desktop-macros
 ```
 
-Extract both files from `target/package/` and verify the licenses and browser
-assets. In the extracted library and an independent consumer, set a temporary
-`[patch.crates-io]` path to the extracted macro. Run
-`cargo update -p idea2crate-virtual-desktop-macros` in the extracted library, then
-`cargo build --locked --features cli --bin i2app`.
+从 `target/package/` 解出两份包，检查许可和浏览器资源。在库和独立消费项目中临时用 `[patch.crates-io]` 指向解出的宏。在库中执行 `cargo update -p idea2crate-virtual-desktop-macros` 和 `cargo build --locked --features cli --bin i2app`。消费方启用 `launcher` 后检查同一 `AppCreator` 的原生和 WASM 构建，用解出的 CLI 打包，验证 `run` 和子路径 `export-site` 的交互。预演不授权发布 crate。
 
-In the consumer, enable `launcher` on the extracted library. Build WASM and
-check that the native binary still compiles with the same `AppCreator`.
-Package the WASM with the extracted CLI. Verify that the application responds
-to input both through `run` and after `export-site` under a URL prefix.
-Both crates remain unpublished until explicitly approved.
+## 技能验证
 
-## Skill validation
+技能只能引用自身随附的资源，不得依赖相邻工作区或消费方清单。修改后运行随助手提供的技能校验器，用下列场景检查指导是否可执行。文档和模板无需新增措辞测试。
 
-For a new or changed skill, run your agent's bundled skill validator and
-check its guidance against realistic requests for that skill. For Virtual Desktop
-integration, cover a shared factory and a compatibility exception. For repository
-setup, cover a new project, an existing project, and ordinary coding.
-Documentation and template edits do not need new unit tests.
-
-Use a short `codex/` branch and a PR. A human explicitly approves the final
-checked diff of each PR here, in chat or GitHub. Later edits require approval
-again. Do not publish a package or create a release unless explicitly requested.
+- 桌面接入要覆盖共享工厂和确有兼容性缺口的例外流程。
+- 项目初始化要覆盖新项目、已有项目和普通开发。仅人工明确调用时执行。不得擅改分支保护或现有钩子。

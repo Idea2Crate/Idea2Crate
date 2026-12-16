@@ -1,28 +1,17 @@
-# Contributing to Idea2Crate
+# 参与 Idea2Crate 开发
 
-This repository maintains Idea2Crate Virtual Desktop and reusable skills. Report
-application-specific problems in the application's repository. Start with the
-[project overview](README.md) if you are deciding where a change belongs.
+本仓库维护 Virtual Desktop、示例和可复用技能。应用自身的问题请在对应仓库反馈。可先从[项目首页](README.md)确认归属。
 
-## Report a problem
+## 报告问题
 
-For Virtual Desktop, include the revision you tested, the relevant Rust, egui and
-`wasm-bindgen` versions, and the command or browser action that failed. A small
-reproduction with generated data makes it easier to confirm the problem. For a
-skill, include its name, the expected outcome, and the step where it fell short.
-Remove credentials, personal data and private screenshots before sharing.
+- Virtual Desktop 问题请注明提交、Rust、egui 和 `wasm-bindgen` 版本，附失败命令或浏览器操作和最小复现。
+- 技能问题请注明技能名称、预期结果和出错步骤。
+- 使用生成的数据举例，移除凭据、个人信息和私人截图。
 
-## Submit a change
+## 提交改动
 
-Describe the user problem, the proposed change, and how you verified it. For a
-new feature or a public API change, discuss its intended use and compatibility
-before writing a large patch. See [development](docs/project.md) for the
-toolchain and required checks.
+1. 新功能或公共接口变更先讨论用途和兼容性。使用短分支，关联已有问题。
+2. 按[开发指南](docs/project.md)运行必需检查。改动启动器、打包或输入时，用构建的 CLI 运行浏览器套件。改动技能时，运行校验器并试用代表性任务。
+3. PR 正文只列问题和修复，技术结论和验收证据放在对应评论。检查通过后，由人工明确确认最终差异。随后有新改动必须重新确认。
 
-For Virtual Desktop launcher, bundle or input changes, run the browser suite against
-the compiled CLI. For a skill change, validate the skill and try it on a
-representative task. Link the issue when there is one.
-
-Agent assistance is welcome. The person submitting a change is responsible
-for understanding it, checking its behavior and licensing, and responding to
-review.
+使用助手协作时，提交者仍负责理解改动、核对行为和许可、回应评审以及确认发布范围。

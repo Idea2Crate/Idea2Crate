@@ -1,55 +1,28 @@
-# Run an egui app on Virtual Desktop
+# 在虚拟桌面运行记事本
 
-Prepare the [Virtual Desktop sysroot](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件),
-then run from the repository root:
+[在线体验](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [English](../../README.en.md) · [完整接入步骤](../../crates/idea2crate-virtual-desktop/docs/quick-start.md)
+
+记事本在原生和浏览器共用 [`create_app()`](src/main.rs)、[编辑界面](src/app.rs)、文件选择接口和 `std::fs`。原生入口调用 `eframe::run_native`，WASM 入口启用 `launcher` 并导出 `start()`。原生运行只需在仓库根目录执行 `cargo run --release --locked -p virtual-desktop-notes`。
+
+## 构建并运行 Web 版
+
+准备仓库锁定的 Rust、`wasm32-unknown-unknown`、匹配的 `wasm-bindgen` 和[配套标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件)。在仓库根目录运行以下命令。
 
 ```sh
-cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.130'
 cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
+cli=./target/release/i2app
+wasm=target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
 cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
-  --config "$(./target/release/i2app cargo-config)"
-./target/release/i2app pack target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm \
-  --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 \
-  --icon examples/notes/icon.png -c examples/notes/example.txt:example.txt \
-  -o target/web/notes.i2app
-./target/release/i2app run target/web/notes.i2app
+  --config "$("$cli" cargo-config)"
+"$cli" pack "$wasm" --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 \
+  --icon examples/notes/icon.png -c examples/notes/example.txt:example.txt -o target/web/notes.i2app
+"$cli" run target/web/notes.i2app -p 0 --no-system-clipboard
 ```
 
-Open the loopback URL printed by the command, then open Notes from the desktop
-or Dock. Copy only `notes.i2app` and the CLI to another machine to serve the
-same build.
+打开终端打印的回环地址，从桌面或 Dock 启动记事本。换机运行只需匹配平台的 CLI 和 `notes.i2app`。服务启动时索引应用包，按请求从磁盘读取内容。
 
-- `src/app.rs` shares its document windows, file selection interface and
-  `std::fs` calls across targets. **New** opens a blank document in a separate
-  window. **Save as…** names an untitled document. After opening or saving a
-  file, the title uses its file name and **Save** updates that file.
-- **Open…** opens the virtual desktop's file chooser in the demo and the
-  operating system's chooser in the native app. The package includes `example.txt`.
-- In the virtual desktop, double-click a text file in Files to open it in Notes.
-  The launcher delivers its workspace path through egui's file input.
-- `src/main.rs` defines one `create_app()` for both targets. The native entry passes it
-  to `eframe::run_native`. The Virtual Desktop attribute exports `start()` for WASM.
-- `Cargo.toml` enables the Virtual Desktop dependency on WASM only.
+- 「新建」打开独立空白文档，悬停在它的工具栏按钮上可验证跨窗口提示。
+- 「打开」在完整桌面调用宿主文件选择器，原生版调用系统对话框。包内含 `example.txt`。从文件管理器双击文本文件时，宿主通过 egui 文件输入传入工作区路径。
+- 未命名文档先「另存为」。打开或保存后标题显示文件名，后续「保存」更新该文件。
 
-To run the same Notes app in a native window, use `cargo run --release --locked -p virtual-desktop-notes`.
-
-Build-time prerequisites are Rust, the `wasm32-unknown-unknown` target and the
-matching `wasm-bindgen` tool. The server indexes the bundle at startup and
-streams requested files from disk. Native services remain the project's responsibility.
-
-To try a filesystem-backed draft in the browser, prepare the
-[Virtual Desktop sysroot](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件)
-and put a text file at `draft.txt` in the repository root. Then run:
-
-```sh
-cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
-  --config "$(./target/release/i2app cargo-config)"
-./target/release/i2app run target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm \
-  --mount ./draft.txt:notes/draft.txt
-```
-
-Choose `notes/draft.txt` with **Open…**, then **Save** to write changes
-inside this instance. Reloading restores the mounted file's initial contents.
-
-See the [quick start](../../crates/idea2crate-virtual-desktop/docs/quick-start.md) for using
-the command from another project.
+要试用本地挂载，停止服务，在同一终端和仓库目录准备一份测试用 `draft.txt`，运行 `"$cli" run "$wasm" --mount ./draft.txt:notes/draft.txt`。打开 `notes/draft.txt` 后保存，修改仅保留在当前实例中，刷新后重新读取源文件。

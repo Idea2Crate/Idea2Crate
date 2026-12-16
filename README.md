@@ -1,88 +1,35 @@
 # Idea2Crate
 
-Reusable tools, skills and templates for turning ideas into working, verifiable
-software with agents. Independent products live in their own repositories.
-Projects have their own goals and designs; replicating an existing product is
-outside our scope. Reuse compatible open-source components with attribution.
+[English](README.en.md) · [在线体验](https://idea2crate.github.io/Idea2Crate/) · [下载 Virtual Desktop 1.0.0-alpha.4](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
 
-[Snip2Pin](https://github.com/Idea2Crate/Snip2Pin) is our desktop app for capturing
-and pinning screen regions. [Try it in your browser](https://idea2crate.github.io/Snip2Pin/).
+这里提供 Virtual Desktop、示例和可按需使用的开发技能。独立应用在各自的仓库维护，例如[截图置顶工具 Snip2Pin](https://github.com/Idea2Crate/Snip2Pin)。
 
-Each repository maintains its own `AGENTS.md`, hooks and CI. Use these resources
-when needed; this repository does not synchronize or enforce project rules.
+## 在浏览器运行 egui 应用
 
-## Available resources
+打开[记事本示例](https://idea2crate.github.io/Idea2Crate/examples/notes/)，编辑示例文本或新建文档窗口。每个页面拥有独立的桌面，刷新后丢弃本次更改。
 
-| Resource | Purpose |
+要在本机运行，请下载适合 Apple 芯片 Mac 或 Linux x86-64 的归档和对应的 `.sha256`，按[发布说明](docs/releases/1.0.0-alpha.4.md)校验、解压。在 `virtual-desktop` 目录运行以下命令，再打开终端打印的网址。
+
+```sh
+./bin/i2app run -p 0 --no-system-clipboard
+```
+
+桌面和应用共享同一来源，只运行可信的应用。macOS 版使用固定自签名证书，未经 Apple 公证。详见[安全报告](docs/releases/1.0.0-alpha.4-security.md)。
+
+| 想做什么 | 从这里开始 |
 | --- | --- |
-| [Idea2Crate Virtual Desktop](crates/idea2crate-virtual-desktop/) | Run egui apps in the browser, observe controls and test real input in isolated instances |
-| [Notes example](examples/notes/) | Build an egui app for WASM and run it on Virtual Desktop |
-| [System Settings](apps/system-settings/) | Installable app for wallpaper and application management through the Virtual Desktop settings API |
-| [idea2crate-virtual-desktop](skills/idea2crate-virtual-desktop/SKILL.md) | Integrate the Virtual Desktop while sharing application initialization across native and browser hosts |
-| [idea2crate-repo-setup](skills/idea2crate-repo-setup/SKILL.md) | Create a project or update its development rules when explicitly invoked |
+| 将现有 egui 应用编译为 WASM，打包或发布演示 | [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md) |
+| 复用原生和网页端的界面、文件操作和多窗口 | [记事本源码](examples/notes/) · [系统设置](apps/system-settings/) |
+| 在隔离页面中查找控件、输入和验证结果 | [浏览器测试接口](crates/idea2crate-virtual-desktop/) |
+| 修改宿主、运行检查或报告问题 | [开发指南](docs/project.md) · [贡献指南](CONTRIBUTING.md) |
 
-Virtual Desktop 1.0.0-alpha.4 has a [local desktop archive](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
-and an [online Notes example](https://idea2crate.github.io/Idea2Crate/).
-For Rust integration, use the Git tag `v1.0.0-alpha.4` and follow the
-[quick start](crates/idea2crate-virtual-desktop/docs/quick-start.md).
+## 按项目使用技能
 
-## Repository setup skill
+- [idea2crate-virtual-desktop](skills/idea2crate-virtual-desktop/SKILL.md) 指导接入、打包和测试浏览器桌面。
+- [idea2crate-repo-setup](skills/idea2crate-repo-setup/SKILL.md) 只在人工明确调用时创建或更新项目规范。已有项目保留自己的 `AGENTS.md`、钩子和 CI。
 
-[`idea2crate-repo-setup`](skills/idea2crate-repo-setup/SKILL.md) creates a new
-project's development setup or updates an existing project's instructions and
-checks. Invoke it explicitly; it is not part of ordinary application changes.
-It adapts a baseline to the project and preserves existing project requirements.
+例如，可以请助手「使用 $idea2crate-repo-setup 检查现有贡献规则，保留项目要求和所有检查，展示差异」。创建项目时给出目标用户、用途和首个可验证结果，说明是否仅创建本地文件。
 
-Examples:
+安装时让技能安装器从 `Idea2Crate/Idea2Crate` 的已审查完整提交取出所需的 `skills/<技能名>`，放入目标仓库的 `.agents/skills/`。Codex 自带的 `skill-installer` 支持 `--repo`、`--path`、`--ref` 和 `--dest`，可直接下载归档。
 
-```text
-Use $idea2crate-repo-setup to prepare a new Rust library from this idea:
-<purpose and intended users>. Create local files only.
-
-Use $idea2crate-repo-setup to update this repository's contribution rules.
-Keep its product requirements and existing checks; show the resulting diff.
-```
-
-## Project-local installation
-
-Ask your agent's skill installer to install from:
-
-- Repository: `Idea2Crate/Idea2Crate`.
-- Path: `skills/idea2crate-virtual-desktop` for application integration and browser
-  testing, or `skills/idea2crate-repo-setup` for project setup.
-- Revision: a full reviewed commit SHA.
-- Destination: the target repository's `.agents/skills/` directory.
-
-For Codex, use the bundled `skill-installer` with those inputs. The helper accepts
-`--repo`, `--path`, `--ref` and `--dest`; have the agent locate its bundled script
-rather than putting a machine-specific script path into project instructions.
-Downloading the skill does not require a persistent clone of this repository.
-The installer may download a repository archive to extract the selected path.
-
-Add this rule to the target project's `.gitignore`:
-
-```gitignore
-/.agents/skills/idea2crate-*/
-```
-
-Installed skills are local dependencies, not project contributions. Preserve
-their bundled `LICENSE`. Do not overwrite an existing installation or local
-edits without inspection. Updating an installed skill does not itself update
-project rules: a human must invoke it for that task. Project-owned skills with
-other names can remain tracked normally. New clones and worktrees need their own
-local installation.
-
-The repository setup skill needs no custom installer, package publication,
-organization Secret, GitHub App, consumer registry or synchronization workflow.
-Projects decide when to use it and own the resulting files.
-
-## Adding reusable tools
-
-Add a tool or template when an actual task needs it. Document its purpose,
-inputs, outputs, dependencies and verification alongside it. Keep standalone
-products in separate repositories rather than growing this into a shared
-application runtime. Skills may bundle supporting scripts when they are useful
-to that workflow.
-
-See [contributing](CONTRIBUTING.md) to report a problem or propose a change.
-The [development guide](docs/project.md) lists the repository checks.
+每个工作区单独安装。保留随附的 `LICENSE`，更新前先检查本地修改。可在目标项目的 `.gitignore` 中加入 `/.agents/skills/idea2crate-*/`。项目自有技能仍可纳入版本管理。更新技能不会自动修改项目规则。
