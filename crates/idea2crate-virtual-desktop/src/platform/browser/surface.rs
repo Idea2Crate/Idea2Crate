@@ -61,6 +61,8 @@ pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
 
 impl Desktop {
     pub(crate) fn install(ctx: &Context) -> Self {
+        // Applications can choose their initial desktop size through egui's style.
+        ctx.all_styles_mut(|style| style.spacing.default_area_size = egui::vec2(420.0, 440.0));
         Self {
             sandbox: BrowserSession::install(ctx),
         }
@@ -116,7 +118,7 @@ impl Desktop {
         };
         let available = ui.max_rect();
         let initial = if hosted {
-            let size = egui::vec2(420.0, 440.0).min(available.size() * 0.86);
+            let size = ui.spacing().default_area_size.min(available.size() * 0.86);
             Rect::from_center_size(available.center(), size)
         } else {
             ui.painter()

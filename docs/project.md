@@ -47,7 +47,7 @@
 pre-commit run --all-files
 cargo check --locked --workspace --lib --all-features
 cargo check --release --locked -p virtual-desktop-notes
-cargo clippy --release --locked -p virtual-desktop-notes -p virtual-desktop-tools --target wasm32-unknown-unknown -- -D warnings
+cargo clippy --release --locked -p virtual-desktop-notes -p virtual-desktop-tools -p virtual-desktop-system-settings --target wasm32-unknown-unknown -- -D warnings
 cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
 cargo build --release --locked -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools -p virtual-desktop-startup-failure --target wasm32-unknown-unknown
 npm test --prefix tests/browser
@@ -60,7 +60,7 @@ cargo package --list -p idea2crate-virtual-desktop
 node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
 ```
 
-将线程版记事本和文件管理器放入 CLI 旁的 `apps/`，在 `i2app run` 启动的桌面上用 `node tests/browser/shared-files.mjs URL` 验证跨应用打开文件、独立窗口、纵向调整、标签隔离、刷新和无 HTTP 写入。
+将线程版内置应用放入 CLI 旁的 `apps/`，在 `i2app run --open notes` 或导出的记事本演示站上用 `node tests/browser/shared-files.mjs URL` 验证按需启动、文件搜索、跨应用打开文件、独立窗口、纵向调整、标签隔离、刷新和无 HTTP 写入。
 
 ## Virtual Desktop 发布
 

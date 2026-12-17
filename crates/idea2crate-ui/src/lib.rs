@@ -4,6 +4,63 @@ pub use list::ListColumns;
 
 use std::sync::OnceLock;
 
+/// Set both palettes once. The host still owns the current light/dark preference.
+pub fn setup(ctx: &egui::Context, size: [f32; 2]) {
+    use egui::{Color32, FontId, Stroke, TextStyle, vec2};
+    ctx.all_styles_mut(|style| {
+        style.spacing.default_area_size = size.into();
+        style.spacing.window_margin = egui::Margin::same(5);
+        style.spacing.item_spacing = vec2(8.0, 6.0);
+        style.spacing.button_padding = vec2(10.0, 5.0);
+        style.spacing.interact_size.y = 28.0;
+        style
+            .text_styles
+            .insert(TextStyle::Body, FontId::proportional(14.0));
+        style
+            .text_styles
+            .insert(TextStyle::Button, FontId::proportional(14.0));
+        let v = &mut style.visuals;
+        let dark = v.dark_mode;
+        let color = |light: [u8; 3], night| {
+            let [r, g, b] = if dark { night } else { light };
+            Color32::from_rgb(r, g, b)
+        };
+        let ink = color([30, 41, 59], [235, 239, 248]);
+        let line = color([219, 226, 235], [62, 73, 90]);
+        v.weak_text_color = Some(color([89, 103, 125], [164, 180, 202]));
+        v.hyperlink_color = color([30, 93, 193], [130, 183, 255]);
+        v.selection.bg_fill = color([215, 232, 255], [40, 73, 117]);
+        v.selection.stroke = Stroke::new(1.5, v.hyperlink_color);
+        v.panel_fill = color([246, 248, 252], [29, 38, 53]);
+        v.window_fill = color([255, 255, 255], [24, 31, 44]);
+        v.extreme_bg_color = v.window_fill;
+        v.faint_bg_color = color([239, 243, 249], [37, 48, 66]);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, line);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, line);
+        v.widgets.inactive.weak_bg_fill = v.window_fill;
+        v.widgets.hovered.weak_bg_fill = v.faint_bg_color;
+        v.widgets.active.weak_bg_fill = v.selection.bg_fill;
+        v.widgets.open.weak_bg_fill = v.panel_fill;
+        for w in [
+            &mut v.widgets.noninteractive,
+            &mut v.widgets.inactive,
+            &mut v.widgets.hovered,
+            &mut v.widgets.active,
+            &mut v.widgets.open,
+        ] {
+            w.fg_stroke.color = ink;
+            w.corner_radius = 6.into();
+            w.expansion = 0.0;
+        }
+    });
+}
+
+pub fn toolbar(ui: &egui::Ui) -> egui::Frame {
+    egui::Frame::new()
+        .fill(ui.visuals().window_fill)
+        .inner_margin(egui::Margin::symmetric(10, 7))
+}
+
 fn chinese() -> bool {
     static CHINESE: OnceLock<bool> = OnceLock::new();
     *CHINESE.get_or_init(|| {
@@ -47,6 +104,7 @@ catalogue! {
     ApplicationCount: "{} applications", "{} 个应用";
     Ask: "Ask", "询问";
     Cancel: "Cancel", "取消";
+    Characters: "{} characters", "{} 个字符";
     CaptureFor: "Screen capture for {}", "“{}”的截图权限";
     CaptureHelp: "Allow individual apps to capture this virtual desktop.", "按应用设置虚拟桌面的截图权限。";
     ChooseImage: "Choose image…", "选择图片…";
@@ -73,6 +131,9 @@ catalogue! {
     File: "File", "文件";
     FileName: "File name", "文件名";
     FileOperationFailed: "File operation failed: {}", "文件操作失败：{}";
+    Find: "Find", "查找";
+    FindNext: "Next match", "下一个匹配项";
+    FindPrevious: "Previous match", "上一个匹配项";
     Folder: "Folder", "文件夹";
     FolderName: "Folder name", "文件夹名称";
     Go: "Go", "前往";
@@ -84,6 +145,7 @@ catalogue! {
     Light: "Light", "浅色";
     LoadingFiles: "Loading files…", "正在加载文件…";
     MissingFileResult: "File operation ended without a result", "文件操作已结束，但未返回结果";
+    Matches: "{} matches", "{} 个匹配项";
     Minimized: "Minimized", "已最小化";
     Moss: "Moss", "苔绿";
     Name: "Name", "名称";
@@ -91,6 +153,7 @@ catalogue! {
     NewFolder: "New folder", "新建文件夹";
     NewFolderMore: "New folder…", "新建文件夹…";
     NewNoteWindow: "Create a note in a new window", "在新窗口中新建笔记";
+    NoResults: "No matches", "无匹配项";
     Note: "Note", "笔记";
     NoteText: "Note text", "笔记正文";
     Notes: "Notes", "记事本";
@@ -99,6 +162,8 @@ catalogue! {
     OpenMore: "Open…", "打开…";
     Opened: "Opened", "已打开";
     OneApplication: "1 application", "1 个应用";
+    OneCharacter: "1 character", "1 个字符";
+    OneMatch: "1 match", "1 个匹配项";
     OneItem: "1 item", "1 项";
     Preinstalled: "Preinstalled", "预装";
     Refresh: "Refresh", "刷新";
@@ -110,6 +175,7 @@ catalogue! {
     SaveFile: "Save file", "保存文件";
     Saved: "Saved", "已保存";
     ScreenCapture: "Screen capture", "屏幕截图";
+    Search: "Search", "搜索";
     Security: "Security", "安全";
     Size: "Size", "大小";
     Source: "Source", "来源";
@@ -155,4 +221,35 @@ pub fn tag(key: &str, response: egui::Response) -> egui::Response {
         .ctx
         .accesskit_node_builder(response.id, |node| node.set_author_id(key));
     response
+}
+
+/// Returns a decision only when the modal has been dismissed.
+pub fn confirm(
+    ctx: &egui::Context,
+    action: Text,
+    contents: impl FnOnce(&mut egui::Ui),
+) -> Option<bool> {
+    let dialog = egui::Modal::new(egui::Id::unique(action.key())).show(ctx, |ui| {
+        contents(ui);
+        ui.horizontal(|ui| {
+            if Text::Cancel.button(ui).clicked() {
+                ui.close();
+            }
+            action.button(ui).clicked()
+        })
+        .inner
+    });
+    if dialog.inner {
+        Some(true)
+    } else {
+        dialog.should_close().then_some(false)
+    }
+}
+
+pub fn count(n: usize, one: Text, many: Text) -> String {
+    if n == 1 {
+        one.get().to_owned()
+    } else {
+        many.with(n)
+    }
 }

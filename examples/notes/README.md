@@ -19,10 +19,11 @@ cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-
 "$cli" run target/web/notes.i2app -p 0 --no-system-clipboard
 ```
 
-打开终端打印的回环地址，从桌面或 Dock 启动记事本。换机运行只需匹配平台的 CLI 和 `notes.i2app`。服务启动时索引应用包，按请求从磁盘读取内容。
+打开终端打印的回环地址，记事本会在桌面上启动。换机运行只需匹配平台的 CLI 和 `notes.i2app`。服务启动时索引应用包，按请求从磁盘读取内容。
 
 - 「新建」打开独立空白文档，悬停在它的工具栏按钮上可验证跨窗口提示。
 - 「打开」在完整桌面调用宿主文件选择器，原生版调用系统对话框。包内含 `example.txt`。从文件管理器双击文本文件时，宿主通过 egui 文件输入传入工作区路径。
 - 未命名文档先「另存为」。打开或保存后标题显示文件名，后续「保存」更新该文件。
+- 用 Ctrl+F 查找正文，按 Enter 选中匹配文字。Ctrl+G 和 Ctrl+Shift+G 分别跳到下一处和上一处，Esc 收起查找栏。编辑器沿用 egui 的选择、复制、粘贴和撤销操作。macOS 用 ⌘ 代替 Ctrl。
 
 要试用本地挂载，停止服务，在同一终端和仓库目录准备一份测试用 `draft.txt`，运行 `"$cli" run "$wasm" --mount ./draft.txt:notes/draft.txt`。打开 `notes/draft.txt` 后保存，修改仅保留在当前实例中，刷新后重新读取源文件。

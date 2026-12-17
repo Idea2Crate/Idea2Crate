@@ -6,10 +6,10 @@
 ## 完整桌面
 
 `i2app export-site -o site` 导出与 `i2app run` 相同的桌面。内置应用来自 CLI 旁的 `apps/`。
-传入多个包时默认使用桌面，只有一个输入时用 `--desktop` 选择桌面。所有资源使用相对地址，
+传入多个包时默认使用桌面，只有一个输入时用 `--desktop` 选择桌面。`--open` 和 `--no-open` 也会启用桌面。所有资源使用相对地址，
 可以把整个目录部署到仓库子路径。
 
-- `index.html` 加载 `workspace.mjs` 和桌面样式。桌面根据 `catalog.json` 显示图标和 Dock，打开应用时再加载对应资源。
+- `index.html` 加载桌面入口和样式。`workspace.mjs` 根据 `catalog.json` 显示图标和 Dock，打开 `startup` 中指定的应用。其余应用的 JS 和 WASM 等用户启动时再加载。
 - `apps/<应用 ID>/<内容摘要>/` 保存各应用的 JS、WASM、图标及文件。资源变化会生成新目录，避免新旧绑定混用。
 - `site-isolation.mjs` 在导出目录内补充隔离响应头，并向当前页面请求用户临时安装的包资源。
   传入 `--no-service-worker` 后由服务器提供隔离，浏览器本地安装不可用。其他站点已有的 Worker 不会被替换。

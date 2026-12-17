@@ -90,7 +90,7 @@ if [[ "$mode" == pages ]]; then
         printf '\n---- %s ----\n' "$(basename "$notice")" >> "$prefix/THIRD-PARTY-NOTICES.txt"
         cat "$notice" >> "$prefix/THIRD-PARTY-NOTICES.txt"
     done
-    "$cli" export-site --no-system-clipboard \
+    "$cli" export-site --open notes --no-system-clipboard \
         --link "Source|源码" "https://github.com/Idea2Crate/Idea2Crate/tree/v$version" \
         --link "Third-party notices|第三方许可" "$prefix/THIRD-PARTY-NOTICES.txt" \
         -o "$output/examples/notes"
