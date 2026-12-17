@@ -106,6 +106,8 @@ dialog::backdrop { background: #0d1a24aa; }
 #install-icon .tile { width: 46px; height: 46px; }
 h1 { font-size: 19px; margin: 0 0 12px; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+#app-links:not(:empty) { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#app-links a { color: var(--accent); overflow-wrap: anywhere; }
 .actions button { padding: 8px 12px; border-radius: 8px; background: var(--hover); }
 #install-confirm { background: var(--accent); color: var(--accent-ink); }
 #file-dialog { width: min(510px, calc(100% - 24px)); }

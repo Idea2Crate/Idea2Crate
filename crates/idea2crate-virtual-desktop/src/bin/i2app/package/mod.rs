@@ -177,16 +177,6 @@ pub fn open(path: &Path, bindings: &BindingOptions, on_demand: bool) -> Result<B
     bundle.with_version(None, version, None)
 }
 
-pub fn open_catalog(path: &Path) -> Result<Bundle> {
-    let bundle = read_archive(path, true)?;
-    if bundle.install.is_none() {
-        return Err(
-            "repackage this app with --app-id, --name, and --app-version to install it".into(),
-        );
-    }
-    Ok(bundle)
-}
-
 fn read_version(source: &mut ZipArchive<impl Read + Seek>) -> Result<Version> {
     let manifest = source
         .by_name(MANIFEST)

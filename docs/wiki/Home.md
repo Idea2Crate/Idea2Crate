@@ -3,7 +3,7 @@
 在浏览器里运行 egui 应用，每个页面有独立的桌面。适合交互演示和自动化测试。
 
 - [English guide](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.4/README.en.md)
-- [在线体验记事本](https://idea2crate.github.io/Idea2Crate/examples/notes/)
+- [打开在线虚拟桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)
 - [下载 1.0.0-alpha.4](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
 - [快速入门](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.4/crates/idea2crate-virtual-desktop/docs/quick-start.md)
 - [安全报告](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.4/docs/releases/1.0.0-alpha.4-security.md)

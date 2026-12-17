@@ -21,7 +21,7 @@
 
 - `src/observe.rs` 和 `src/desktop.rs` 提供共享接口。`src/platform/` 选择原生或浏览器实现，处理截图、剪贴板、指针和提示。原生后端读取 egui 画布。
 - `src/platform/browser/` 管理启动、桥接、视口和窗口合成，通过 `web` 导出浏览器接口。`assets/` 放随包交付的 HTML 和 JS，`sysroot/` 实现 WASM 的 `std::fs` 和 `std::thread`。构建入口为 [sysroot/build.py](../crates/idea2crate-virtual-desktop/sysroot/build.py)。
-- `src/bin/i2app/` 下的 `package/` 读写包，`serve/` 在同一端口提供桌面和应用，`site/` 导出静态站点。移动源码时保持 `/client.mjs`、`/launch.mjs` 和引用的模块网址稳定。CLI 旁的 `apps/` 装预置包，仓库的 `apps/` 存放源码。
+- `src/bin/i2app/` 下的 `package/` 读写包，`site/desktop.rs` 为本地服务和静态导出组装同一桌面和应用清单。`serve/` 处理 HTTP 和实时挂载，`site/` 写出完整桌面或独立应用。移动源码时保持 `/client.mjs`、`/launch.mjs` 和引用的模块网址稳定。CLI 旁的 `apps/` 装预置包，仓库的 `apps/` 存放源码。
 
 桌面页面管理输入、窗口、工作区和剪贴板，监测应用是否失去响应。每个应用的 Worker 按需绘制到 OffscreenCanvas。背景画布绘制壁纸和快捷方式。`workspace-capture.mjs` 负责截图授权、收集帧和按堆叠顺序合成可见窗口，和应用图标共用 RGBA 校验。
 
@@ -67,7 +67,7 @@ node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unkn
 1. 同一 PR 核对启动器、宏、锁文件、[快速入门](../crates/idea2crate-virtual-desktop/docs/quick-start.md)、站点下载链接和发布说明。更新[Wiki 首页模板](wiki/Home.md)并在发布时同步链接。[归档工作流](../.github/workflows/virtual-desktop-archives.yml)在无发布凭据的情况下检查两个包、应用、许可、标准库和 CLI 版本。PR 和本地 macOS 包使用临时签名。
 2. 获得发版授权后，在已审查的 `main` 上手动运行归档工作流。核对任务的完整提交后，由指定审核人批准仅限 `main` 的 `release` 环境。只有签名步骤可读加密 PKCS#12 和口令，分别存于 `MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。缺失或身份不符时停止。轮换证书必须评审指纹变更并写入发版说明。
 3. 只取本次成功运行的 `i2app-linux-x64` 和 `i2app-macos-arm64`。逐包核对 SHA-256，在对应平台解压并运行 `bin/i2app --version`。macOS 另执行 `bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`。
-4. 用同一提交发布两个归档和两份校验文件。重新下载并核对公开文件、记事本演示、发布与安全链接。禁止替换已公开文件。
+4. 用同一提交发布两个归档和两份校验文件。重新下载并核对公开文件、在线桌面的五个内置应用、记事本交互、发布与安全链接。禁止替换已公开文件。
 
 本地试打包时使用空目录。执行 `bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives`。用 `pages` 模式构建[演示站点](../crates/idea2crate-virtual-desktop/docs/static-site.md)，再通过本机回环 HTTP 预览。Pages 在 PR 上只构建，主分支构建成功后可部署到 `github-pages`。
 

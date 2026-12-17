@@ -38,6 +38,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           cli="$RUNNER_TEMP/checked/virtual-desktop/bin/i2app"
+          lipo "$cli" -verify_arch arm64
           codesign --verify --strict "$cli"
           if bash scripts/sign-virtual-desktop-macos.sh --verify "$cli"; then
             echo 'Unexpected release signature on a candidate' >&2
@@ -67,7 +68,7 @@ jobs:
       - name: 校验本次运行的候选包
         run: |
           bash scripts/virtual-desktop-archive.sh unpack candidate stage "$TARGET"
-          lipo -verify_arch arm64 stage/virtual-desktop/bin/i2app
+          lipo stage/virtual-desktop/bin/i2app -verify_arch arm64
       - name: 使用固定发行证书签名 i2app
         env:
           MACOS_SELF_SIGNED_P12_BASE64: ${{ secrets.MACOS_SELF_SIGNED_P12_BASE64 }}

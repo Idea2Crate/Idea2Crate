@@ -90,7 +90,7 @@ wasm=target/wasm32-unknown-unknown/release
 
 可安装的包需要应用 ID、名称、应用版本和宿主接口要求。宿主兼容同主版本
 且不高于当前版本的接口要求。桌面的所有应用由同一个只读 HTTP 服务提供资源。
-`export-site` 用于单应用的静态发布。
+`export-site` 可以把同一桌面或单个应用发布为静态站点。
 端口用 `-p` 或 `--port` 指定。安装桌面默认使用 8080，直接启动开发应用时默认选可用端口。
 
 ## 1. 运行完整示例
@@ -282,7 +282,7 @@ i2app run my_app.i2app --bind :: --host desktop.example.net \
 `run` 使用包索引按需读取 ZIP 条目，通过 HTTP 分段发送文件。它直接从源路径
 读取挂载文件。两者都支持 Range 请求。应用对挂载文件的更改留在当前桌面页面的写时
 复制层，刷新页面会丢弃。启动时读取应用包索引，更换包或挂载路径后需要重启 `run`。
-发布单应用静态示例时，使用 [`i2app export-site`](#导出到-github-pages)。
+发布静态站点时，使用 [`i2app export-site`](#导出到-github-pages)。
 请求只能读取启动时已登记的资源。实时挂载中的符号链接、硬链接和特殊文件会被拒绝。
 用 `i2app run --help` 或 `i2app pack --help` 查看各自的参数。
 
@@ -383,6 +383,7 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
   Service Worker，为 GitHub Pages 等静态托管补充这两个响应头。站点需使用 HTTPS
   或回环地址。首次访问时浏览器注册 Worker，自动重载一次，再启动应用。
 - 已由服务器或站点自己的 Service Worker 提供隔离时，可以用 `export-site --no-service-worker`。
+  这也会停用桌面从浏览器本地安装应用包的功能，随站点发布的应用仍可使用。
   隔离使用 `Cross-Origin-Opener-Policy: same-origin` 和
   `Cross-Origin-Embedder-Policy: require-corp`。站点已有 PWA Worker 时，可由已有 Worker
   提供响应头，浏览器每个作用域只保留一份注册。
@@ -392,7 +393,29 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
 
 ### 导出到 GitHub Pages
 
-将 Cargo 生成的 WASM 交给 Virtual Desktop，即可得到独立应用的静态站点。
+#### 完整桌面
+
+使用发行包里的 CLI，保留可执行文件旁的 `apps/` 目录。下面三条命令分别导出内置桌面、
+加装一个应用的桌面和加装多个应用的桌面。每个输出目录都可以独立部署。
+
+```sh
+i2app export-site -o target/desktop
+i2app export-site --desktop target/my_app.i2app --no-system-clipboard -o target/demo
+i2app export-site target/my_app.i2app target/other.i2app -o target/suite
+```
+
+桌面与 `i2app run` 使用相同的 Dock、窗口管理、应用清单和共享文件系统。
+同 ID 的显式包会替换内置包。单个 WASM 或 JS 入口加上 `--desktop` 后也会在桌面窗口里启动。
+公开演示可用 `--no-system-clipboard` 让剪贴板初始只在当前页共享。
+点击桌面版本号可访问 `--link` 添加的资料。
+
+静态站点无法实时挂载开发机文件。用 `--copy` 把所需资源复制给显式指定的应用。
+站点中的所有文件都可被访问者下载，只加入可公开的内容。用户在桌面内保存的文件和
+临时安装的应用仅在当前标签页的这次会话有效，刷新后恢复为导出时的状态。
+
+#### 独立应用
+
+只传一个输入且省略 `--desktop` 时，站点直接打开这个应用。
 
 ```sh
 i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm -o target/desktop-site
@@ -417,11 +440,11 @@ i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm \
 
 `--wasm-bindgen-version VERSION` 可以校验原始 WASM 导出使用的绑定生成器版本。
 
-`export-site` 会带上包里的 WASM、JS 和嵌套模块。
+#### 发布站点
 
 输出目录须为新目录或空目录。生成目录包含根 `index.html` 和 `.nojekyll`，资源路径适用于站点根目录和仓库子路径。
 用 GitHub Actions 部署时，将整个 `target/desktop-site/` 传给 `actions/upload-pages-artifact`，随后由部署任务调用 `actions/deploy-pages`。仓库管理 Pages 发布来源及部署权限。 [GitHub Pages 工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
-浏览器直接在根 `index.html` 启动应用。GitHub Pages 上首次打开使用 Rust 线程的应用时，
+浏览器从根 `index.html` 打开桌面或独立应用。GitHub Pages 上首次打开桌面或使用 Rust 线程的独立应用时，
 Service Worker 会补充隔离响应头并自动重载一次。
 各文件的用途和浏览器加载顺序见[静态站点产物](static-site.md)。
 
@@ -462,7 +485,8 @@ BrowserContext 中分别修改姓名并点击不同次数的 **Increment**。分
 curl -fS http://127.0.0.1:49152/client.mjs -o client.mjs
 ```
 
-下面的脚本在记事本里输入文字，再确认「新建」会打开另一个空白文档。`browser` 是已启动的 Playwright 浏览器，`demoUrl` 是[记事本示例](https://idea2crate.github.io/Idea2Crate/examples/notes/)或本地记事本页面的网址。
+下面的脚本从 Dock 打开记事本，输入文字，再确认「新建」会打开另一个空白文档。
+`browser` 是已启动的 Playwright 浏览器，`demoUrl` 是[在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)或已安装记事本的本地桌面网址。
 
 ```js
 import {VirtualDesktopPage} from './client.mjs';
@@ -471,8 +495,10 @@ const context = await browser.newContext();
 try {
   const page = await context.newPage();
   await page.goto(demoUrl);
-  const app = new VirtualDesktopPage(page);
+  await page.locator('#dock button[data-app-id="org.idea2crate.notes"]').click();
+  const app = new VirtualDesktopPage(page, {canvas: 'canvas[data-app-id="org.idea2crate.notes"]'});
   await app.ready();
+  await app.waitForSnapshot(({controls}) => controls.some(c => c.key === 'NoteText'));
   const editor = app.byKey('NoteText');
   await editor.fill('Next idea');
   const {window: first, value} = await editor.read();
@@ -496,8 +522,7 @@ try {
 
 使用 `VirtualDesktopPage` 操作桌面图标、应用窗口和 egui 控件。
 关闭主窗口后，可以点击同名桌面图标恢复。
-要并行启动不同应用包，分别运行 `i2app run`，
-用 `-p 0` 让系统分配不同端口。
+同一桌面可同时运行多个包。要让测试使用独立服务，分别运行 `i2app run -p 0`，让系统分配不同端口。
 
 每个 Agent 使用独立 BrowserContext 和页面。同名控件使用
 `byKey(key, {windowId})` 或 `control(role, name, {window: title})` 限定范围。输入通过浏览器鼠标和键盘发送，

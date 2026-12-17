@@ -36,7 +36,7 @@
     <time id="clock"></time>
   </div>
 </header>
-<main id="desktop" data-label="desktop"{{AUTOSTART}}{{CLIPBOARD_MODE}}>
+<main id="desktop" data-label="desktop"{{OPTIONS}}>
   <canvas id="wallpaper" aria-hidden="true"></canvas>
   <div id="icons" data-label="desktopApplications"></div>
   <button id="version" type="button" data-version="{{VERSION}}" data-host-api="{{HOST_API}}" data-text="desktopVersion" data-values="{{VERSION}}"></button>
@@ -70,6 +70,7 @@
   <form method="dialog">
     <h1 data-text="desktopAbout" data-values="{{VERSION}}"></h1>
     <p data-text="desktopDetails" data-values="{{FORMAT}}|{{HOST_API}}"></p>
+    <nav id="app-links" data-label="links">{{LINKS}}</nav>
     <div class="actions"><button data-text="close"></button></div>
   </form>
 </dialog>

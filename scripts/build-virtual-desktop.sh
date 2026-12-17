@@ -27,7 +27,15 @@ tar -xf "$scratch/$rust_source.tar.xz" -C "$scratch"
 prefix="$scratch/virtual-desktop"
 mkdir -p "$prefix/bin/apps"
 cli="$prefix/bin/i2app"
-cargo build --locked --release -p idea2crate-virtual-desktop --features cli --bin i2app
+# Preserve the WASM sysroot flags and keep checkout and Cargo paths out of public binaries.
+remap=$(python3 -c '
+import json, sys
+from pathlib import Path
+print(json.dumps([f"--remap-path-prefix={Path(path)}/=/{label}/"
+                  for path, label in zip(sys.argv[1:], ("virtual-desktop", "cargo-source"))]))
+' "$PWD" "${CARGO_HOME:-$HOME/.cargo}")
+build=(cargo build --locked --release --config "target.'cfg(all())'.rustflags=$remap")
+"${build[@]}" -p idea2crate-virtual-desktop --features cli --bin i2app
 cp target/release/i2app "$cli"
 version="$("$cli" --version)"
 version="${version##* }"
@@ -42,13 +50,12 @@ RUSTC_BOOTSTRAP=1 rustup run "$rust_version" cargo fetch --locked \
 sysroots="$prefix/share/i2app/sysroots"
 builder=crates/idea2crate-virtual-desktop/sysroot/build.py
 rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots"
-packages=(-p virtual-desktop-notes)
 if [[ "$mode" == archive ]]; then
     rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots" --single-threaded
-    packages+=(-p virtual-desktop-system-settings -p virtual-desktop-tools)
 fi
-cargo build --locked --release --target wasm32-unknown-unknown \
-    --config "$("$cli" cargo-config)" "${packages[@]}"
+"${build[@]}" --target wasm32-unknown-unknown \
+    --config "$("$cli" cargo-config)" \
+    -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools
 wasm=target/wasm32-unknown-unknown/release
 
 host="$(rustc -vV | awk '/^host:/ { print $2 }')"
@@ -65,22 +72,6 @@ cp "$scratch/$rust_source/LICENSE-APACHE" "$prefix/RUST-LICENSE-APACHE"
 cp "$scratch/$rust_source/LICENSE-MIT" "$prefix/RUST-LICENSE-MIT"
 cp "$scratch/$rust_source/COPYRIGHT" "$prefix/RUST-COPYRIGHT"
 
-if [[ "$mode" == pages ]]; then
-    for notice in "$prefix"/RUST-*; do
-        printf '\n---- %s ----\n' "$(basename "$notice")" >> "$prefix/THIRD-PARTY-NOTICES.txt"
-        cat "$notice" >> "$prefix/THIRD-PARTY-NOTICES.txt"
-    done
-    mkdir -p "$output/examples"
-    "$cli" export-site "$wasm/virtual-desktop-notes.wasm" --name "Notes · Virtual Desktop" \
-        --copy examples/notes/example.txt:example.txt \
-        --link "Source" "https://github.com/Idea2Crate/Idea2Crate/tree/v$version/examples/notes" \
-        --link "Third-party notices" "$prefix/THIRD-PARTY-NOTICES.txt" \
-        -o "$output/examples/notes"
-    cp site/index.html site/style.css "$output"
-    touch "$output/.nojekyll"
-    exit 0
-fi
-
 pack() {
     local id="$1" name="$2" binary="$3" icon="$4"
     shift 4
@@ -93,6 +84,20 @@ pack settings "System Settings" virtual_desktop_system_settings apps/system-sett
 pack task-manager "Task Manager" task-manager apps/desktop-tools/task-manager.png --desktop-settings
 pack app-manager "App Manager" app-manager apps/desktop-tools/app-manager.png --desktop-settings
 pack files Files files apps/desktop-tools/files.png --desktop-settings --copy examples/notes/example.txt:example.txt
+
+if [[ "$mode" == pages ]]; then
+    for notice in "$prefix"/RUST-*; do
+        printf '\n---- %s ----\n' "$(basename "$notice")" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+        cat "$notice" >> "$prefix/THIRD-PARTY-NOTICES.txt"
+    done
+    "$cli" export-site --no-system-clipboard \
+        --link "Source|源码" "https://github.com/Idea2Crate/Idea2Crate/tree/v$version" \
+        --link "Third-party notices|第三方许可" "$prefix/THIRD-PARTY-NOTICES.txt" \
+        -o "$output/examples/notes"
+    cp site/index.html site/style.css "$output"
+    touch "$output/.nojekyll"
+    exit 0
+fi
 cp LICENSE "$prefix/"
 cp "docs/releases/$version.md" "$prefix/README.md"
 cp "docs/releases/$version-security.md" "$prefix/SECURITY.md"

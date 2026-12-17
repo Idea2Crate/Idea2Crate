@@ -1,10 +1,9 @@
 //! Browser files embedded in the CLI and served at the documented URLs.
 
+pub(super) const LICENSE: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/LICENSE"));
 pub(super) const CLIENT: &[u8] = include_bytes!("../../platform/browser/assets/client.mjs");
 pub(super) const I18N: &[u8] = include_bytes!("../../platform/browser/assets/i18n.mjs");
 pub(super) const INSTALL: &[u8] = include_bytes!("../../platform/browser/assets/install.mjs");
-pub(super) const LOCAL_APP_WORKER: &[u8] =
-    include_bytes!("../../platform/browser/assets/local-app-worker.mjs");
 pub(super) const WORKSPACE_HTML: &str =
     include_str!("../../platform/browser/assets/workspace.html");
 pub(super) const WORKSPACE: &[u8] = include_bytes!("../../platform/browser/assets/workspace.mjs");

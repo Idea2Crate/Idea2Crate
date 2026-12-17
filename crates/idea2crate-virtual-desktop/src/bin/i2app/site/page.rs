@@ -24,6 +24,33 @@ pub fn render_export(
     let download =
         download.map_or_else(String::new, |url| anchor(Some("download"), name, None, url));
     let name = escape(name);
+    let link_html = render_links(links, assets)?;
+    let mut html = String::new();
+    let mut rest = embedded::PUBLIC_PAGE;
+    while let Some((text, marker)) = rest.split_once("{{") {
+        let (key, remaining) = marker.split_once("}}").expect("complete template marker");
+        html.push_str(text);
+        html.push_str(match key {
+            "APP_NAME" => &name,
+            "APP_BINDINGS" => &bindings,
+            "APP_WASM" => &wasm,
+            "APP_DOWNLOAD" => &download,
+            "APP_LINKS" => &link_html,
+            "APP_ICON" if assets.contains_key("icon.png") => {
+                r#"<link rel="icon" href="./icon.png">"#
+            }
+            "APP_ICON" => "",
+            "APP_ISOLATION" if service_worker => " data-isolation",
+            "APP_ISOLATION" => "",
+            _ => unreachable!("unknown site template marker: {key}"),
+        });
+        rest = remaining;
+    }
+    html.push_str(rest);
+    Ok(html)
+}
+
+pub(super) fn render_links(links: &[String], assets: &mut Assets) -> Result<String> {
     let mut link_html = String::new();
     for [label, target] in links.as_chunks::<2>().0 {
         let (label, label_zh) = label
@@ -52,29 +79,7 @@ pub fn render_export(
         };
         link_html.push_str(&anchor(None, label, label_zh, &href));
     }
-    let mut html = String::new();
-    let mut rest = embedded::PUBLIC_PAGE;
-    while let Some((text, marker)) = rest.split_once("{{") {
-        let (key, remaining) = marker.split_once("}}").expect("complete template marker");
-        html.push_str(text);
-        html.push_str(match key {
-            "APP_NAME" => &name,
-            "APP_BINDINGS" => &bindings,
-            "APP_WASM" => &wasm,
-            "APP_DOWNLOAD" => &download,
-            "APP_LINKS" => &link_html,
-            "APP_ICON" if assets.contains_key("icon.png") => {
-                r#"<link rel="icon" href="./icon.png">"#
-            }
-            "APP_ICON" => "",
-            "APP_ISOLATION" if service_worker => " data-isolation",
-            "APP_ISOLATION" => "",
-            _ => unreachable!("unknown site template marker: {key}"),
-        });
-        rest = remaining;
-    }
-    html.push_str(rest);
-    Ok(html)
+    Ok(link_html)
 }
 
 fn anchor(id: Option<&str>, label: &str, label_zh: Option<&str>, href: &str) -> String {

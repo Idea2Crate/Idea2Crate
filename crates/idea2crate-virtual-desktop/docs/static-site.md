@@ -3,7 +3,21 @@
 `export-site` 将应用和 Virtual Desktop 启动页写到一个静态目录。发布时保留整个目录的结构，
 站点从根 `index.html` 打开。导出命令和 GitHub Pages 部署步骤见[快速入门](quick-start.md#导出到-github-pages)。
 
-## 文件说明
+## 完整桌面
+
+`i2app export-site -o site` 导出与 `i2app run` 相同的桌面。内置应用来自 CLI 旁的 `apps/`。
+传入多个包时默认使用桌面，只有一个输入时用 `--desktop` 选择桌面。所有资源使用相对地址，
+可以把整个目录部署到仓库子路径。
+
+- `index.html` 加载 `workspace.mjs` 和桌面样式。桌面根据 `catalog.json` 显示图标和 Dock，打开应用时再加载对应资源。
+- `apps/<应用 ID>/<内容摘要>/` 保存各应用的 JS、WASM、图标及文件。资源变化会生成新目录，避免新旧绑定混用。
+- `site-isolation.mjs` 在导出目录内补充隔离响应头，并向当前页面请求用户临时安装的包资源。
+  传入 `--no-service-worker` 后由服务器提供隔离，浏览器本地安装不可用。其他站点已有的 Worker 不会被替换。
+- `--link` 添加的链接显示在桌面版本对话框里。公开文件复制到 `links/`。使用 `--no-system-clipboard` 可以默认断开系统剪贴板。
+
+## 独立应用
+
+只传一个应用且省略 `--desktop` 时，导出目录包含以下文件。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -20,7 +34,7 @@
 
 `app` 代表构建产物的文件名。导出目录包含对应运行时的一组绑定和可用的可选资源。
 
-## 浏览器加载顺序
+### 浏览器加载顺序
 
 1. 浏览器打开 `index.html`，并行加载 `launch.mjs`、应用 JS 和 WASM。
    应用使用 Rust 线程且站点缺少跨源隔离响应头时，启动器注册导出的 Service Worker，
@@ -31,7 +45,7 @@
    页面重新加载时从发布的资源重建。
 3. `launch.mjs` 等待 `start()` 返回并保留应用实例。自动化客户端可以随后连接应用。
 
-## 公开演示页
+### 公开演示页
 
 从 WASM 或 Web JS 入口指定 `--name` 导出时，Virtual Desktop 将绑定和嵌套模块写入按内容命名的
 `app-…/pkg/`，让页面更新后能请求同一版本的 JS 和 WASM。下载和资料链接可通过
