@@ -60,9 +60,7 @@ wasm=target/wasm32-unknown-unknown/release
 
 宿主每次打开桌面时都会加载可执行文件旁 `apps/` 下的应用包。
 以上命令从仓库根目录运行，预装包输出到 `target/release/apps/`。
-也可运行 `run notes.i2app files.i2app`
-在同一桌面提供多个应用，通过桌面或 Dock 图标打开。
-只有随宿主加载的 记事本、系统设置、任务管理器、应用管理器和文件管理器 是受保护的内置应用。
+只有随宿主加载的记事本、系统设置、任务管理器、应用管理器和文件管理器是受保护的内置应用。
 [系统设置](../../../apps/system-settings/)可以更换壁纸和查看宿主版本。
 [桌面工具](../../../apps/desktop-tools/)包括任务管理器、应用管理器和文件管理器，
 各自打包安装。任务管理器可切换或结束应用。应用管理器可安装、替换和卸载普通应用，
@@ -93,6 +91,34 @@ wasm=target/wasm32-unknown-unknown/release
 `export-site` 可以把同一桌面或单个应用发布为静态站点。
 端口用 `-p` 或 `--port` 指定。安装桌面默认使用 8080，直接启动开发应用时默认选可用端口。
 
+### 指定启动应用
+
+以下选项适用于当前源码构建的 CLI。下载版 alpha.4 尚未提供这两个选项。
+
+```sh
+i2app run a.i2app b.i2app --no-open c.i2app --no-open d.i2app
+i2app run --open notes --open files
+i2app export-site --open notes --no-system-clipboard -o site
+i2app export-site a.i2app --no-open b.i2app -o demo
+```
+
+- 每个普通位置参数都启动一个应用，第一个在最前面。第一条命令打开 A 和 B，C 和 D 只加入桌面。需要恢复旧版的多包空桌面时，在**每个包**前加 `--no-open`。
+- `--open` 只启动随 CLI 提供的内置应用，可重复。可用短名 `notes`、`files`、`settings`、`app-manager`、`task-manager`，也可写完整 ID，如 `org.idea2crate.notes`。内置包缺失或已被显式指定的包替换时，命令会报错。
+- 同一应用 ID 不能同时指定为普通位置参数和 `--no-open`，即使两个包的路径或版本不同。
+- 不指定应用时只显示桌面。浏览器里临时安装的包仍需手动打开。单个包要导出到完整桌面并自动启动，可用 `export-site --desktop a.i2app -o site`。
+
+### 内置应用快捷键
+
+先激活目标窗口。在 macOS 上用 ⌘ 代替 Ctrl。浏览器或系统保留某些快捷键时，用窗口内的按钮执行相同操作。
+
+| 应用 | 操作 |
+| --- | --- |
+| 记事本 | Ctrl+N 新建窗口，Ctrl+O 打开，Ctrl+S 保存，Ctrl+Shift+S 另存为。Ctrl+F 查找，Ctrl+G 和 Ctrl+Shift+G 前后跳转，Esc 关闭查找栏 |
+| 文件、应用和任务管理器 | Ctrl+F 搜索，Esc 清空搜索，↑ 和 ↓ 选择，Enter 打开或切换。退出输入框后用 Delete 请求删除、卸载或结束任务，仍需确认 |
+| 文件管理器 | Alt+↑ 或 Ctrl+↑ 返回上一级，Ctrl+Shift+N 新建文件夹，F5 刷新 |
+| 应用管理器 | Ctrl+O 选择安装包 |
+| 系统设置 | Ctrl+1、Ctrl+2、Ctrl+3 分别打开外观、安全和关于 |
+
 ## 1. 运行完整示例
 
 在 Idea2Crate 仓库根目录执行。首次构建时，准备上文的 Virtual Desktop 标准库和匹配的 `wasm-bindgen`。
@@ -111,7 +137,7 @@ cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-
 
 第一次构建需要工具链声明的 `wasm32-unknown-unknown` target。启动时会打印监听信息，
 例如 `Serving HTTP on 127.0.0.1 port 8080 (http://127.0.0.1:8080/) ...`。
-打开命令打印的网址，从桌面或 Dock 打开记事本。用 `run -p 0` 可选用空闲端口，
+打开命令打印的网址，记事本会随桌面启动。用 `run -p 0` 可选用空闲端口，
 以便同时启动多个进程。也可以让多个 BrowserContext 共用一个服务，资源响应可并行处理，
 每个页面仍有独立的 App 和内存剪贴板。
 
@@ -395,7 +421,7 @@ rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
 
 #### 完整桌面
 
-使用发行包里的 CLI，保留可执行文件旁的 `apps/` 目录。下面三条命令分别导出内置桌面、
+保留 CLI 旁的 `apps/` 目录。下面三条命令分别导出内置桌面、
 加装一个应用的桌面和加装多个应用的桌面。每个输出目录都可以独立部署。
 
 ```sh
@@ -415,7 +441,7 @@ i2app export-site target/my_app.i2app target/other.i2app -o target/suite
 
 #### 独立应用
 
-只传一个输入且省略 `--desktop` 时，站点直接打开这个应用。
+只传一个输入且省略 `--desktop`、`--open` 和 `--no-open` 时，站点直接打开这个应用。
 
 ```sh
 i2app export-site target/wasm32-unknown-unknown/release/my_app.wasm -o target/desktop-site

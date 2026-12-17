@@ -82,8 +82,7 @@ try {
       control.key === key && control.checked));
   }
 
-  async function open(id) {
-    await dock.locator(`button[data-app-id="${id}"]`).click();
+  async function running(id) {
     const app = new VirtualDesktopPage(page, {canvas: `canvas.app-surface[data-app-id="${id}"]`});
     try {
       await app.ready();
@@ -94,6 +93,10 @@ try {
     }
     assert.equal(await page.locator('iframe').count(), 0);
     return app;
+  }
+  async function open(id) {
+    await dock.locator(`button[data-app-id="${id}"]`).click();
+    return running(id);
   }
   const notesApp = await open(appIds.notes);
   const canvas = await notesApp.surface().boundingBox();
@@ -139,7 +142,20 @@ try {
   } finally {
     await page.mouse.up();
   }
-  await notesApp.byKey('NoteText').fill('Still running');
+  // Enter in Find selects text. It must never insert a newline into the note.
+  const editor = notesApp.byKey('NoteText');
+  const original = '🐼 春天和夏天\n春天的花';
+  await editor.fill(original);
+  await page.keyboard.press('ControlOrMeta+f');
+  await (await waitForControl(notesApp, 'Search')).fill('春天');
+  await page.keyboard.press('Enter');
+  await notesApp.waitForSnapshot(state => state.controls.some(c => c.key === 'NoteText' && c.focused));
+  assert.equal((await editor.read()).value, original);
+  await page.keyboard.insertText('秋天');
+  await waitForControl(notesApp, 'NoteText', '🐼 秋天和夏天\n春天的花');
+  await page.keyboard.press('Escape');
+  await notesApp.waitForSnapshot(state => !state.controls.some(c => c.key === 'Search'));
+  await editor.fill('Still running');
   const settingsApp = await open(appIds.settings);
   assert.equal(new URL(await notesApp.address()).origin, new URL(url).origin);
   assert.equal(new URL(await settingsApp.address()).origin, new URL(url).origin);
@@ -219,10 +235,14 @@ try {
   assert.equal(await page.locator('#desktop').getAttribute('data-wallpaper'), 'tide');
   assert.notEqual(await page.locator('html').getAttribute('data-appearance'), 'dark');
   await page.goto(mixed);
-  await dock.locator(`button[data-app-id="${appIds.settings}"]`).waitFor();
-  assert.equal(await page.locator('.app-surface').count(), 0, 'multiple CLI inputs wait for the user to open an app');
-  const first = await open(appIds.devNotes);
-  const second = await open(appIds.settings);
+  await page.locator('#desktop[data-ready]').waitFor();
+  const first = await running(appIds.devNotes);
+  const second = await running(appIds.settings);
+  assert.equal(await dock.locator('[data-active]').getAttribute('data-app-id'), appIds.devNotes);
+  assert.equal(await page.locator('.app-surface').count(), 2);
+  for (const id of ['@1', appIds.notes]) {
+    assert.ok(await dock.locator(`button[data-app-id="${id}"]`).isVisible(), '--no-open adds a shortcut');
+  }
   assert.notEqual(new URL(await first.address()).pathname, new URL(await second.address()).pathname);
   const firstText = await waitForControl(first, 'NoteText');
   assert.equal((await firstText.read()).value, '');
@@ -239,6 +259,7 @@ try {
   }
   await page.goto(defaults);
   await page.locator('#desktop[data-ready]').waitFor();
+  assert.equal(await page.locator('.app-surface').count(), 0, 'the bare desktop waits for the user');
   const menu = page.locator('#context-menu');
   const action = name => menu.locator(`[data-action="${name}"]`);
   const rightClick = {button: 'right'};

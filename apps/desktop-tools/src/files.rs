@@ -1,6 +1,6 @@
 use eframe::egui;
 use idea2crate_file_dialog::{Directory, DirectoryEntry, FileJob, directory_list, read_directory};
-use idea2crate_ui::Text;
+use idea2crate_ui::{Text, confirm, count};
 use idea2crate_virtual_desktop::web::DesktopSettings;
 use std::{
     cell::RefCell,
@@ -12,6 +12,7 @@ use wasm_bindgen_futures::spawn_local;
 
 pub struct Files {
     directory: PathBuf,
+    query: String,
     entries: Vec<DirectoryEntry>,
     selected: Option<PathBuf>,
     error: Rc<RefCell<Option<String>>>,
@@ -22,8 +23,10 @@ pub struct Files {
 
 impl Files {
     pub fn new(ctx: &egui::Context) -> Self {
+        idea2crate_ui::setup(ctx, [608.0, 436.0]);
         Self {
             directory: ".".into(),
+            query: String::new(),
             entries: Vec::new(),
             selected: None,
             error: Rc::default(),
@@ -54,13 +57,6 @@ impl Files {
             Ok(Some((directory, entries))) => {
                 self.directory = directory;
                 self.entries = entries;
-                if !self
-                    .entries
-                    .iter()
-                    .any(|entry| Some(&entry.path) == self.selected.as_ref())
-                {
-                    self.selected = None;
-                }
             }
             Err(error) => *self.error.borrow_mut() = Some(error.to_string()),
             Ok(None) => {}
@@ -81,93 +77,113 @@ impl Files {
     }
 }
 
+fn breadcrumbs(ui: &mut egui::Ui, directory: &Path) -> Option<PathBuf> {
+    let root = Path::new("/workspace");
+    let paths: Vec<_> = directory
+        .ancestors()
+        .take_while(|p| p.starts_with(root))
+        .collect();
+    let mut open = None;
+    egui::Frame::new()
+        .fill(ui.visuals().faint_bg_color)
+        .corner_radius(6)
+        .inner_margin(egui::Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.horizontal(|ui| {
+                for (i, path) in paths.iter().enumerate().rev() {
+                    if i > 1 && *path != root {
+                        continue;
+                    }
+                    let name = if *path == root {
+                        Text::Workspace.get().into()
+                    } else {
+                        path.file_name().unwrap_or_default().to_string_lossy()
+                    };
+                    if i == 0 {
+                        ui.add(egui::Label::new(egui::RichText::new(name).strong()).truncate());
+                    } else {
+                        if ui.link(name).clicked() {
+                            open = Some(path.to_path_buf());
+                        }
+                        ui.weak(if i > 2 { "… /" } else { "/" });
+                    }
+                }
+            });
+        });
+    open
+}
+
 impl eframe::App for Files {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        use egui::{Key, Modifiers};
         self.complete();
+        let enabled = self.pending.is_none() && self.folder_name.is_none() && self.delete.is_none();
         let mut open = None;
-        let toolbar = egui::Frame::new()
-            .fill(ui.visuals().panel_fill)
-            .inner_margin(egui::Margin::symmetric(14, 8));
+        let mut create = false;
+        let mut editing = false;
+        let bar = idea2crate_ui::toolbar(ui);
         egui::Panel::top("files-tools")
             .resizable(false)
-            .frame(toolbar)
+            .frame(bar)
             .show(ui, |ui| {
-                let path = self.directory.display().to_string();
-                let name = self
-                    .directory
-                    .strip_prefix("/workspace")
-                    .ok()
-                    .and_then(Path::file_name)
-                    .map_or_else(
-                        || Text::Workspace.get().into(),
-                        |name| name.to_string_lossy(),
-                    );
-                ui.add(egui::Label::new(egui::RichText::new(name).heading()).truncate());
+                if !enabled {
+                    ui.disable();
+                }
                 ui.horizontal_wrapped(|ui| {
                     let parent = self
                         .directory
                         .parent()
                         .filter(|path| path.starts_with("/workspace"));
-                    if ui
-                        .add_enabled(parent.is_some(), egui::Button::new(Text::Up.get()))
-                        .clicked()
+                    let up = Text::Up.enabled_button(ui, parent.is_some());
+                    if (crate::invoked(up, Modifiers::ALT, Key::ArrowUp)
+                        || enabled
+                            && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::ArrowUp)))
+                        && let Some(parent) = parent
                     {
-                        open = parent.map(|path| (path.to_path_buf(), true));
+                        open = Some((parent.to_owned(), true));
                     }
-                    ui.separator();
-                    if Text::NewFolderMore.button(ui).clicked() {
-                        self.folder_name = Some(String::new());
-                    }
-                    if Text::Refresh.button(ui).clicked() {
+                    create = crate::invoked(
+                        Text::NewFolderMore.button(ui),
+                        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+                        Key::N,
+                    );
+                    if crate::invoked(Text::Refresh.button(ui), Modifiers::NONE, Key::F5) {
                         self.open_directory(ui.ctx(), &self.directory.clone());
                     }
+                    editing = crate::search(ui, &mut self.query);
                 });
-                egui::Frame::new()
-                    .fill(ui.visuals().faint_bg_color)
-                    .corner_radius(6)
-                    .inner_margin(egui::Margin::symmetric(8, 4))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.add(egui::Label::new(egui::RichText::new(path).weak()).truncate());
-                    });
+                if let Some(path) = breadcrumbs(ui, &self.directory) {
+                    open = Some((path, true));
+                }
             });
-        let selected = self
+        let filter = self.query.trim().to_lowercase();
+        let rows: Vec<_> = self
             .entries
             .iter()
-            .find(|entry| Some(&entry.path) == self.selected.as_ref());
-        egui::Panel::bottom("files-status")
-            .resizable(false)
-            .frame(toolbar)
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.weak(if self.entries.len() == 1 {
-                        Text::OneItem.get().into()
-                    } else {
-                        Text::ItemCount.with(self.entries.len())
-                    });
-                    if Text::Open.enabled_button(ui, selected.is_some()).clicked()
-                        && let Some(entry) = selected
-                    {
-                        open = Some((entry.path.clone(), entry.directory));
-                    }
-                    if ui
-                        .add_enabled(
-                            selected.is_some(),
-                            egui::Button::new(Text::DeleteMore.get()),
-                        )
-                        .clicked()
-                        && let Some(entry) = selected
-                    {
-                        self.delete = Some((entry.path.clone(), entry.directory));
-                    }
-                });
-            });
+            .filter(|e| {
+                filter.is_empty() || e.name.to_string_lossy().to_lowercase().contains(&filter)
+            })
+            .collect();
+        let selected = crate::selection(ui, enabled, &rows, &mut self.selected, |row| &row.path);
+        let count = count(rows.len(), Text::OneItem, Text::ItemCount);
+        let ready = enabled && selected.is_some();
+        let command = crate::actions(
+            ui,
+            count,
+            editing,
+            (Text::Open, ready),
+            (Text::DeleteMore, ready),
+        );
+        if let (Some(entry), Some(command)) = (selected, command) {
+            let target = Some((entry.path.clone(), entry.directory));
+            match command {
+                crate::ListAction::Open => open = target,
+                crate::ListAction::Remove => self.delete = target,
+            }
+        }
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(ui.visuals().extreme_bg_color)
-                    .inner_margin(egui::Margin::symmetric(14, 10)),
-            )
+            .frame(egui::Frame::new().inner_margin(10))
             .show(ui, |ui| {
                 if let Some(error) = self.error.borrow().as_deref() {
                     ui.colored_label(ui.visuals().error_fg_color, error);
@@ -177,15 +193,20 @@ impl eframe::App for Files {
                         ui.spinner();
                         ui.weak(Text::LoadingFiles.get());
                     });
-                } else if self.entries.is_empty() {
-                    ui.centered_and_justified(|ui| ui.weak(Text::EmptyFolder.get()));
+                } else if rows.is_empty() {
+                    let message = if filter.is_empty() {
+                        Text::EmptyFolder
+                    } else {
+                        Text::NoResults
+                    };
+                    ui.centered_and_justified(|ui| ui.weak(message.get()));
                 } else if let Some((index, activate)) = directory_list(
                     ui,
-                    &self.entries,
+                    rows.iter().copied(),
                     self.selected.as_deref(),
                     ui.available_height(),
                 ) {
-                    let entry = &self.entries[index];
+                    let entry = rows[index];
                     self.selected = Some(entry.path.clone());
                     if activate {
                         open = Some((entry.path.clone(), entry.directory));
@@ -194,20 +215,29 @@ impl eframe::App for Files {
             });
         if let Some((path, directory)) = open {
             if directory {
+                self.query.clear();
                 self.open_directory(ui.ctx(), &path);
             } else {
                 self.open_file(&path, ui.ctx());
             }
         }
+        if create {
+            self.folder_name = Some(String::new());
+        }
         if let Some(mut name) = self.folder_name.take() {
             let dialog = egui::Modal::new(egui::Id::unique("create-folder")).show(ui.ctx(), |ui| {
                 ui.heading(Text::NewFolder.get());
                 let label = ui.label(Text::FolderName.get());
-                ui.text_edit_singleline(&mut name).labelled_by(label.id);
+                let field =
+                    Text::FolderName.tag(ui.text_edit_singleline(&mut name).labelled_by(label.id));
+                if create {
+                    field.request_focus();
+                }
+                let submit = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
                 ui.horizontal(|ui| {
                     (
                         Text::Cancel.button(ui).clicked(),
-                        Text::Create.button(ui).clicked(),
+                        Text::Create.button(ui).clicked() || submit,
                     )
                 })
                 .inner
@@ -218,6 +248,7 @@ impl eframe::App for Files {
                 {
                     *self.error.borrow_mut() = Some(Text::ValidFolderName.get().into());
                 } else {
+                    self.query.clear();
                     let directory = self.directory.clone();
                     self.work(ui.ctx(), move || {
                         fs::create_dir(directory.join(name))?;
@@ -229,18 +260,11 @@ impl eframe::App for Files {
             }
         }
         if let Some((path, directory)) = self.delete.take() {
-            let confirm = egui::Modal::new(egui::Id::unique("remove-file")).show(ui.ctx(), |ui| {
+            let decision = confirm(ui.ctx(), Text::Delete, |ui| {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 ui.heading(Text::DeleteFile.with(name));
-                ui.horizontal(|ui| {
-                    (
-                        Text::Cancel.button(ui).clicked(),
-                        Text::Delete.button(ui).clicked(),
-                    )
-                })
-                .inner
             });
-            if confirm.inner.1 {
+            if decision == Some(true) {
                 let listed = self.directory.clone();
                 self.work(ui.ctx(), move || {
                     if directory {
@@ -250,7 +274,7 @@ impl eframe::App for Files {
                     }
                     read_directory(&listed)
                 });
-            } else if !confirm.inner.0 && !confirm.should_close() {
+            } else if decision.is_none() {
                 self.delete = Some((path, directory));
             }
         }

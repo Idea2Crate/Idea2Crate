@@ -17,7 +17,7 @@ const BUILT_IN_APPS: &[&str] = &[
 
 pub struct Desktop {
     pub assets: Assets,
-    pub autostart: bool,
+    pub single_development_app: bool,
     pub attributes: String,
 }
 
@@ -26,7 +26,18 @@ pub fn build(
     open: impl Fn(&Path) -> Result<package::Bundle>,
     mut publish: impl FnMut(&str, bool, package::Bundle) -> Result<(String, Assets)>,
 ) -> Result<Desktop> {
-    if input.apps.len() > 1 && input.apps.iter().any(|path| !package::is_package(path)) {
+    enum Source {
+        Bundled,
+        Launch,
+        Shortcut,
+    }
+    let paths = input
+        .apps
+        .iter()
+        .map(|path| (path, Source::Launch))
+        .chain(input.no_open.iter().map(|path| (path, Source::Shortcut)));
+    let multiple = input.apps.len() + input.no_open.len() > 1;
+    if multiple && paths.clone().any(|(path, _)| !package::is_package(path)) {
         return Err("multiple app inputs require .i2app packages".into());
     }
 
@@ -34,28 +45,56 @@ pub fn build(
     let defaults = bundled_apps()?;
     let mut installed = BTreeMap::new();
     let mut development = Vec::new();
-    for (path, explicit) in defaults
+    let mut startup = Vec::new();
+    for (path, source) in defaults
         .iter()
-        .map(|path| (path, false))
-        .chain(input.apps.iter().map(|path| (path, true)))
+        .map(|path| (path, Source::Bundled))
+        .chain(paths)
     {
+        let explicit = !matches!(source, Source::Bundled);
         let bundle =
             open(path).map_err(|error| format!("could not open {}: {error}", path.display()))?;
-        if let Some(info) = &bundle.install {
-            installed.insert(info.application.app_id.clone(), (path, explicit, bundle));
+        let id = if let Some(info) = &bundle.install {
+            let id = info.application.app_id.clone();
+            installed.insert(id.clone(), (path, explicit, bundle));
+            id
         } else if explicit {
             let id = format!("@{}", development.len());
-            development.push((id, (path, true, bundle)));
+            development.push((id.clone(), (path, true, bundle)));
+            id
         } else {
             return Err(format!(
                 "repackage {} with --app-id, --name, and --app-version to install it",
                 path.display()
             )
             .into());
+        };
+        match source {
+            Source::Launch if !startup.contains(&id) => startup.push(id),
+            Source::Shortcut if startup.contains(&id) => {
+                return Err(format!(
+                    "conflicting startup options for {id}: both positional and --no-open"
+                )
+                .into());
+            }
+            _ => {}
         }
     }
 
-    let autostart = input.apps.len() == 1 && development.len() == 1;
+    for name in &input.open {
+        let id = BUILT_IN_APPS
+            .iter()
+            .copied()
+            .find(|id| {
+                (*id == name || id.strip_prefix("org.idea2crate.") == Some(name))
+                    && matches!(installed.get(*id), Some((_, false, _)))
+            })
+            .ok_or_else(|| format!("--open: no bundled application {name:?}"))?;
+        if !startup.iter().any(|app| app == id) {
+            startup.push(id.to_owned());
+        }
+    }
+    let single_development_app = !multiple && !development.is_empty();
     let mut assets = embedded::workspace();
     let mut packages = Vec::new();
     let mut dev_entries = Vec::new();
@@ -81,18 +120,16 @@ pub fn build(
         entry["url"] = url.into();
         entries.push(entry);
     }
-    let catalog = serde_json::json!({"packages": packages, "development": dev_entries});
+    let catalog =
+        serde_json::json!({"packages": packages, "development": dev_entries, "startup": startup});
     assets.insert("catalog.json".into(), serde_json::to_vec(&catalog)?.into());
     let mut attributes = String::new();
-    if autostart {
-        attributes.push_str(r#" data-sandbox-autostart="@0""#);
-    }
     if input.no_system_clipboard {
         attributes.push_str(" data-no-system-clipboard");
     }
     Ok(Desktop {
         assets,
-        autostart,
+        single_development_app,
         attributes,
     })
 }

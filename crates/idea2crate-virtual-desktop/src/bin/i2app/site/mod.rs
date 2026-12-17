@@ -132,9 +132,12 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
         parent
     };
     check_destination(output)?;
-    let mut assets = match options.input.apps.as_slice() {
-        [source] if !options.desktop => standalone(&options, source)?,
-        [] if !options.copy.files.is_empty() => {
+    let input = &options.input;
+    let mut assets = match input.apps.as_slice() {
+        [source] if !options.desktop && input.open.is_empty() && input.no_open.is_empty() => {
+            standalone(&options, source)?
+        }
+        [] if input.is_empty() && !options.copy.files.is_empty() => {
             return Err("copying files requires an explicit app input".into());
         }
         _ if options.name.is_some() => return Err("--name requires one .wasm or .js input".into()),

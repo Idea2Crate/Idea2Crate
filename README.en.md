@@ -21,7 +21,9 @@ Open the printed loopback address. Only run trusted apps. They share an origin w
 
 Use the launcher, macro and CLI from the same release. Start with the [Notes example](examples/notes/) and the [integration guide](crates/idea2crate-virtual-desktop/docs/quick-start.md). Reuse the native eframe app factory and keep OS services in platform adapters. The release includes the Rust 1.99.0 WebAssembly standard libraries. Raw WASM packaging needs `wasm-bindgen` 0.2.130.
 
-Use `i2app run` for development and `i2app pack` to create a bundle. Run `i2app export-site --no-system-clipboard -o site` to publish the full desktop. To include an app, use `i2app export-site --desktop app.i2app --no-system-clipboard -o site`. A single input without `--desktop` opens as a standalone page. Serve the output directory over HTTPS or loopback HTTP.
+Use `i2app run` for development and `i2app pack` to create a bundle. Run `i2app export-site --no-system-clipboard -o site` to publish the full desktop. To include an app, use `i2app export-site --desktop app.i2app --no-system-clipboard -o site`. A single input without desktop options opens as a standalone page. Serve the output directory over HTTPS or loopback HTTP.
+
+When built from this source tree, both commands launch every positional app on the desktop. In `i2app run a.i2app b.i2app --no-open c.i2app --no-open d.i2app`, only A and B start. Each `--no-open` adds one package for later use. Use `--open notes` to launch a built-in app. Running without arguments leaves all apps closed. The alpha.4 download predates these options.
 
 The [browser client](crates/idea2crate-virtual-desktop/) drives real input in an isolated browser context. Validate native behavior on each supported OS.
 
