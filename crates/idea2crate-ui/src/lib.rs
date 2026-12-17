@@ -90,6 +90,7 @@ catalogue! {
     New: "New", "新建";
     NewFolder: "New folder", "新建文件夹";
     NewFolderMore: "New folder…", "新建文件夹…";
+    NewNoteWindow: "Create a note in a new window", "在新窗口中新建笔记";
     Note: "Note", "笔记";
     NoteText: "Note text", "笔记正文";
     Notes: "Notes", "记事本";

@@ -6,6 +6,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     runs-on: ubuntu-24.04
@@ -25,13 +28,13 @@ jobs:
             ~/.cargo/bin/wasm-bindgen*
             target
           key: rust-web-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-      - name: Prepare pinned Rust and wasm-bindgen
+      - name: 准备锁定版本的 Rust 和 wasm-bindgen
         run: bash .github/scripts/install-desktop-tools.sh --bindgen-only
-      - name: Local pre-commit checks
+      - name: 运行本地提交检查
         run: |
           python3 -m pip install pre-commit==4.7.0
           pre-commit run --all-files
-      - name: Build Virtual Desktop CLI and web fixtures
+      - name: 检查工作区并构建 CLI 与浏览器测试应用
         run: |
           cargo check --locked --workspace --lib --all-features
           cargo check --release --locked -p virtual-desktop-notes
@@ -42,15 +45,16 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      - name: Check isolated browser instances
+      - name: 验证隔离浏览器会话
         shell: bash
         working-directory: tests/browser
         run: |
           npm ci --ignore-scripts
-          npx playwright-core install --with-deps chromium --only-shell
+          npm exec --offline -- playwright-core install --with-deps chromium --only-shell
           npm test
-      - name: Validate workflows
+      - name: 检查工作流与脚本
         run: |
+          for script in scripts/*.sh .github/scripts/*.sh; do bash -n "$script"; done
           curl --fail --location --output /tmp/actionlint.tar.gz https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
           echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  /tmp/actionlint.tar.gz' | sha256sum --check
           tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint

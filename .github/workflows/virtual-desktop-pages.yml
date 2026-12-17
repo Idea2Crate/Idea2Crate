@@ -17,9 +17,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Prepare build tools
+      - name: 准备构建工具
         run: bash .github/scripts/install-desktop-tools.sh
-      - name: Export landing page and Notes demo
+      - name: 导出首页与记事本演示
         run: bash scripts/build-virtual-desktop.sh pages target/virtual-desktop-site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

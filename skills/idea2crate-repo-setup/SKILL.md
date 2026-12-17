@@ -1,70 +1,28 @@
 ---
 name: idea2crate-repo-setup
-description: Create a new repository's development setup or update an existing repository's AGENTS.md, contribution rules, hooks and CI when a human explicitly requests it. Do not use for ordinary application changes.
+description: 仅在人工明确要求时，为新项目准备开发环境与规则，或更新已有仓库的 AGENTS.md、贡献指南、提交钩子和 CI。普通应用开发不触发本技能。
 ---
 
-Use this skill only when a human explicitly asks to create a repository or
-update its development rules. Projects own the resulting files; this skill is
-an authoring aid, not a synchronization or enforcement service.
+项目独立维护生成的文件。先确认目标仓库，读取现有说明、状态、文档、锁文件、钩子和 CI，再确定平台与命令。只询问仍需决定的重要事项。
 
-## Establish the target
+## 确认范围
 
-Identify the target directory and whether this is a new project or an existing
-one. Read applicable instructions, the working tree status, project documents,
-toolchain files, hooks and CI before editing. Use available evidence for language,
-platforms, build commands and repository identity. Ask only about consequential
-choices that remain unknown; do not invent product scope or executable commands.
+- 新项目先明确用途、用户、语言和第一个可验证的结果。用生态内常规工具创建最小可运行结构。不得覆盖非空目录。本地创建不授权建立远端、发布、付费或修改全机配置。
+- 已有项目保留无关工作、产品要求、有效检查及钩子集成。先核实命令。遇到冲突先解决，再调整相关规则。不要用模板整份覆盖既有说明。
+- 首次准备环境前检查工具和组件版本，说明自动下载，遵守本地安装审批。区分干净 CI 机器的安装步骤与日常检查。
 
-For a new project, clarify the intended users, purpose, language and first
-verifiable outcome as needed. Create the minimal local scaffold that supports
-that outcome using the ecosystem's normal tools. Do not replace a nonempty
-directory or assume that a request for local files authorizes remote creation,
-publication, paid services or changes to machine-wide configuration.
+## 整理项目规则
 
-For an existing project, preserve unrelated work, project-specific requirements,
-working checks and existing hook integrations. Inspect actual commands before
-documenting them. Resolve conflicting requirements with the user before changing
-dependent rules; do not replace an existing AGENTS.md wholesale with a template.
+按项目需求选用[基础模板](assets/AGENTS.md)。保留适用的贡献、测试和凭据要求，明确由本项目独立维护 `AGENTS.md`、钩子和 CI。
 
-## Prepare project-owned guidance
+- 入口只写可执行规则和验证过的命令。产品行为和架构链接现有文档，沿用项目目录。清理涉及范围内的重复、矛盾或过时内容。说明实质变化，尤其是审批、测试和发布规则。
+- Idea2Crate 项目采用[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)。保留各项目的公共兼容性约定与发布审批。
+- 需要钩子或 CI 时使用项目生态的常规工具，外部操作固定到不可变版本。保留安全与 LFS 钩子。PR 不接触发布凭据。不得引入集中消费方清单、同步锁文件、跨仓库写凭据或外部规则修改限制。技能本身无需组织密钥或 GitHub App。
+- 从提交追踪到最终下载。候选构建不读取发布凭据，只在获批的引用和任务内签名，随后核对身份和校验值。保留分支、标签和环境保护。变更远端设置和密钥前逐一确认具体目的地及授权。
+- 本地安装可忽略 `/.agents/skills/idea2crate-*/`。保留项目已跟踪的技能，忽略规则不会使已跟踪文件自动退出版本控制。未经要求不为每个新项目自动安装本技能。
 
-Read [the baseline](assets/AGENTS.md) and adapt it to the target. It is a starting
-point, not a mandatory document or a centrally controlled copy. Preserve its
-useful contribution, testing and credential-handling guidance where consistent
-with the user's requirements. Make ownership explicit: the project maintains
-its own AGENTS.md, hooks and CI, and future skill updates do not change them.
+## 验证和交付
 
-Keep AGENTS.md focused on actionable instructions and verified commands. Link
-existing project documentation for product behavior and architecture; do not
-create a fixed docs hierarchy when the project already has a suitable one.
-Remove obsolete or contradictory wording in the touched scope. Explain any
-material change in meaning, especially approvals, tests and publication rules.
-For Idea2Crate projects, keep release rules aligned with
-[Semantic Versioning 2.0.0](https://semver.org/). Preserve each project's public
-compatibility contract and publication approval process.
-
-If hooks or CI are requested, use the target ecosystem's established tools and
-keep the configuration in that repository. Pin external automation to immutable
-revisions, preserve security and LFS hooks, and keep credentials out of PR jobs.
-The skill itself requires no organization Secret or GitHub App. Do not add a
-consumer registry, synchronization lockfile, cross-repository write credentials
-or restrictions requiring future project rules to be changed elsewhere.
-
-Project-local installations of central skills may be ignored with
-`/.agents/skills/idea2crate-*/`. Preserve tracked project-owned skills; adding an
-ignore rule does not remove already tracked files. Do not install this skill
-into every new project unless the user requests that dependency.
-
-## Validate and hand over
-
-Review the final diff for lost requirements, conflicting instructions, stale
-references and commands unsupported by the repository. Run existing formatting,
-lint and checks appropriate to the change. For a new scaffold, run its documented
-quick start or build with disposable data. Do not add tests that only assert
-template wording or file layout; report unperformed checks honestly.
-
-Show the changed files, material policy choices and validation result. Follow
-the target project's normal review and merge process; invocation does not grant
-merge, release or remote administration permission. Leave the generated files
-independently editable in the target repository. Never schedule an automatic
-future update or treat a change in this skill as approval to rewrite projects.
+1. 复核最终差异，检查遗漏的要求、冲突、过期引用和无效命令。核对必需任务名称与保护规则一致，普通 PR 可在没有部署凭据的情况下完成检查。
+2. 运行相关格式检查、静态检查和原有验证。新项目用临时数据跑通文档中的启动或构建流程。不要为模板措辞或文件布局增加断言。
+3. 列出改动文件、重要规则选择、验证结果和未执行项。沿用目标项目的评审与合并流程。调用技能不授权合并、发布或管理远端。交付的文件可在目标仓库独立编辑，禁止安排自动同步或在技能更新时自行改写项目。

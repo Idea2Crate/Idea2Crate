@@ -1,6 +1,6 @@
 [package]
 name = "idea2crate-virtual-desktop"
-version = "1.0.0-alpha.3"
+version = "1.0.0-alpha.4"
 edition = "2024"
 rust-version = "1.95"
 description = "An isolated egui desktop host for browser demos and agent-driven UI tests"
@@ -17,7 +17,7 @@ cli = ["dep:cap-fs-ext", "dep:cap-std", "dep:clap", "dep:futures-util", "dep:htt
 
 [dependencies]
 egui = { version = "0.37.0", default-features = false }
-idea2crate-virtual-desktop-macros = { version = "=1.0.0-alpha.3", path = "../idea2crate-virtual-desktop-macros", optional = true }
+idea2crate-virtual-desktop-macros = { version = "=1.0.0-alpha.4", path = "../idea2crate-virtual-desktop-macros", optional = true }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright-core';
 import {VirtualDesktopPage} from '../../crates/idea2crate-virtual-desktop/src/platform/browser/assets/client.mjs';
-import {waitForControl} from './controls.mjs';
+import {openSecondNote, waitForControl} from './controls.mjs';
 
 const appIds = {
   notes: 'org.idea2crate.notes',
@@ -337,9 +337,10 @@ try {
   const reopened = await open(appIds.notes);
   await downloaded;
   assert.notEqual(await reopened.address(), originalUrl, 'reload uses fresh application resource URLs');
+  await openSecondNote(page, reopened, (await reopened.snapshot()).windows[0].id, '在新窗口中新建笔记');
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
-  console.log('PASS: local package drop, single-port desktop, window edges, drag frames, and fresh sessions');
+  console.log('PASS: local package drop, single-port desktop, window edges, drag frames, fresh sessions and child tooltips');
 } finally {
   await browser.close();
 }

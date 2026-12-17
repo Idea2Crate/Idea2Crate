@@ -96,6 +96,4 @@ pack files Files files apps/desktop-tools/files.png --desktop-settings --copy ex
 cp LICENSE "$prefix/"
 cp "docs/releases/$version.md" "$prefix/README.md"
 cp "docs/releases/$version-security.md" "$prefix/SECURITY.md"
-archive="i2app-v$version-$host.tar.gz"
-tar -czf "$output/$archive" -C "$scratch" virtual-desktop
-(cd "$output" && shasum -a 256 "$archive" > "$archive.sha256")
+bash scripts/virtual-desktop-archive.sh pack "$scratch" "$output" "$host"

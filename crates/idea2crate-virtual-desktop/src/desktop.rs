@@ -6,6 +6,26 @@ mod capture;
 pub(crate) use capture::capture_canvas;
 pub use capture::{CaptureError, CaptureRequest, CapturedDesktop, request_capture};
 
+/// Show an egui text tooltip at the pointer. A deferred window's tooltip is
+/// laid out on the desktop, so even a tiny child can display its full hint.
+pub fn tooltip(response: &egui::Response, text: impl Into<egui::WidgetText>) {
+    crate::platform::tooltip(response, text.into());
+}
+
+pub(crate) fn inline_tooltip(response: &egui::Response, text: egui::WidgetText) {
+    response
+        .clone()
+        .on_hover_ui_at_pointer(|ui| tooltip_text(ui, text));
+}
+
+pub(crate) fn tooltip_text(ui: &mut egui::Ui, text: egui::WidgetText) {
+    // The default tooltip width can exceed a narrow desktop.
+    let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
+    let width = (ui.ctx().content_rect().width() - margin).max(1.0);
+    ui.set_max_width(width.min(ui.spacing().tooltip_width));
+    ui.add(egui::Label::new(text).wrap());
+}
+
 #[derive(Clone)]
 pub(crate) struct Desktop {
     pub(crate) sandbox: BrowserSession,

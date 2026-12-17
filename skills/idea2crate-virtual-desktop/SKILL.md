@@ -1,80 +1,33 @@
 ---
 name: idea2crate-virtual-desktop
-description: Integrate or update idea2crate-virtual-desktop for browser demos and agent-driven UI tests of existing egui apps.
+description: 为已有 egui 应用接入或更新 Idea2Crate Virtual Desktop，构建浏览器演示，用隔离的浏览器会话执行真实输入回归。
 ---
 
-Read the consuming project's instructions and identify its existing eframe
-factory, native entry point, web entry point, and platform adapters. Read
-`crates/idea2crate-virtual-desktop/docs/quick-start.md` in
-[Idea2Crate/Idea2Crate](https://github.com/Idea2Crate/Idea2Crate) at the revision
-selected by the project. Read `docs/project.md` at the same revision when working
-on the Virtual Desktop host, CLI, or bundled applications.
+阅读应用仓库的项目规则，找到已有的 eframe 工厂、原生和网页入口及平台适配器。在 [Idea2Crate 主仓库](https://github.com/Idea2Crate/Idea2Crate)中查看项目选定版本的 `crates/idea2crate-virtual-desktop/docs/quick-start.md`。改宿主、CLI 或内置应用时还要阅读同一提交的 `docs/project.md`。
 
-## Share the application entry
+## 对齐版本
 
-- Use one ordinary eframe `AppCreator` and one initialization flow for both
-  native and browser hosts. Keep the constructor, shared UI, and business logic
-  free of WASM or Virtual Desktop checks, including `cfg` branches and runtime probes.
-  Let the host select platform capabilities. Keep target-specific wiring in the
-  entry point and platform code in the consumer's existing adapters. If the
-  project uses `platform/<name>/`, put each adapter in its platform directory
-  and keep shared code with the feature it implements.
-- Build the eframe app for `wasm32-unknown-unknown`. If it uses `std::fs` or
-  `std::thread`, prepare the matching Virtual Desktop sysroot and pass
-  `--config "$(i2app cargo-config)"` to `cargo build`. Keep those calls in the
-  shared app code. The desktop runs each application's UI in its own Worker.
-  Keep long-running work on Rust background threads for responsive app windows.
-  The quick start documents the supported filesystem and thread operations.
-- Pass the raw WASM to `i2app run`, `pack`, or `export-site`. Use `run --mount`
-  for live files and `pack --copy` or `export-site --copy` for distributable
-  files. Mount at the same relative paths the app already reads.
-- Keep capture and other OS operations behind the app's existing platform seam.
-- To exercise capture across windows, open a separate application in the
-  installable desktop. Keep desktop decoration in the host.
-- Preserve shared egui and viewport behavior. Virtual Desktop owns simulated window
-  chrome, including borders, shadows, and system focus appearance. Fix missing
-  chrome in Virtual Desktop. Do not add browser-only drawing, spacing, hit regions, or
-  focus state to the application, including its web entry point or host adapter.
-  Use standard egui deferred viewports for independent secondary windows and tools.
-  Virtual Desktop handles their stacking and input.
-- Do not add Virtual Desktop-specific host branches, adapters, or registrations to
-  enable a platform feature. Standard egui menus and status UI use the shared
-  application code. If native menus, menu bar items, or tray icons would require
-  a separate Virtual Desktop integration, verify them on the native platform.
+公开演示的启动器、宏和 CLI 必须来自同一个已发布提交。同步修改清单、锁文件及 CI 对应目标平台的归档摘要。运行 `i2app --version` 前，核对配套校验文件和安全报告中适用的签名。
 
-## Test in the browser desktop
+宿主和应用分别采用[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)，预发布加 `-alpha.1` 等后缀。桌面协议和包格式各有自己的兼容版本。
 
-Use [Semantic Versioning 2.0.0](https://semver.org/) for the host and application
-release versions. Mark early releases with a prerelease suffix such as
-`-alpha.1`. The desktop protocol and package format have independent
-compatibility versions.
+## 共用应用入口
 
-- Rebuild the WASM app with the same Virtual Desktop revision as the CLI
-  and start it with `i2app run`. The printed URL
-  opens the app in the generic virtual desktop. Exercise OS-specific UI on
-  the relevant native platform.
-- Use `VirtualDesktopPage` from the served `/client.mjs` of the tested build.
-  Use a `BrowserContext` per agent for the same build. Run separate `i2app`
-  processes with `-p 0` to test different builds concurrently.
-- Use disposable data and `VirtualDesktopPage(page)` for desktop icons and app
-  controls. Reopen an app from its desktop icon or Dock entry. The Dock entries
-  are observable as `<app name> in Dock`. Declare the app name and icon when
-  packaging an installable app. Notes and System Settings use the
-  same packaging and installation flow as other apps.
-- Use the simulated desktop for fast development checks. Verify final behavior
-  on a virtual machine or physical device for each supported platform, including
-  the native window manager and the OS permissions and services the app uses.
+1. 原生和浏览器共用一个 eframe `AppCreator` 和初始化流程。构造函数、共享界面和业务逻辑中不要写 WASM 或虚拟桌面的 `cfg` 分支与运行时探测。由宿主选择能力。目标选择留在入口，系统调用放到项目已有的平台目录，通用代码随功能组织。
+2. 编译到 `wasm32-unknown-unknown`。用到 `std::fs` 或 `std::thread` 时准备配套标准库，给 Cargo 传入 `--config "$(i2app cargo-config)"`，保留共享代码里的标准调用。各应用界面在独立 Worker 执行，耗时任务使用 Rust 后台线程。支持范围见快速入门。
+3. 原始 WASM 可直接传给 `i2app run`、`pack` 或 `export-site`。实时文件用 `run --mount`，分发资源用 `pack --copy` 或 `export-site --copy`，沿用应用原有相对路径。
+4. 独立窗口使用 egui 延迟视口，文字提示使用宿主提供的 `desktop::tooltip(&response, text)`。窗口装饰、留白、堆叠、输入和焦点问题在宿主修复。禁止在业务中补画浏览器专用界面或额外维护命中区域和焦点。
+5. 标准 egui 菜单和状态界面复用共享实现。不得为某个系统功能新增虚拟桌面专用的宿主分支、适配器或注册路径。需要单独接入的原生菜单、菜单栏和托盘图标在原生平台验收。
 
-## Virtual Desktop compatibility exceptions
+## 验证交互
 
-If an existing incompatibility blocks the application from building, starting,
-or running in the browser, obtain explicit human approval before adding a
-temporary downstream workaround. Explain the exact operation, the compatibility
-gap, and the smallest proposed workaround, then wait for approval of that
-specific change. A workaround may skip the unsupported operation in the
-browser. Do not use it to build a Virtual Desktop-specific implementation of the feature.
+- 用与 CLI 匹配的版本重新构建，用 `i2app run -p 0` 启动。并行构建各用独立进程。使用临时数据和同一版本的 `/client.mjs`，通过 `new VirtualDesktopPage(page)` 操作页面。并行测试各用独立 BrowserContext。
+- 使用名称和图标打包，从桌面或 Dock 重新打开。英文 Dock 的无障碍名称为 `<app name> in Dock`。内置记事本和系统设置也遵循此流程。
+- 在小子窗口验证完整提示和点击穿透。保持指针静止，遮住控件或关闭窗口，确认提示消失。涉及截图时再开一个应用，提示可见时分别取消和完成截图，检查成图。
+- 浏览器用于快速回归。各支持平台仍须在虚拟机或实体机上验证真实窗口堆叠、系统权限及应用使用的原生服务。
 
-Keep approved special cases in the host or adapter. Record the behavior, reason,
-affected path, and removal condition in the consuming project's documentation.
-When the operation can use the shared path, verify it in the affected hosts
-and remove the workaround and its active exception entry.
+## 处理兼容性例外
+
+如果现有兼容性缺口阻止构建、启动或运行，先说明具体操作、缺口和最小临时措施。取得人工对该措施的明确同意后，才可在消费项目的宿主或适配器内让浏览器跳过不支持的操作。不得借此为虚拟桌面单独实现一套功能。
+
+在消费项目文档记录行为、原因、受影响路径与移除条件。能够恢复共享流程后，先在相关宿主验证，再删除临时处理和例外记录。

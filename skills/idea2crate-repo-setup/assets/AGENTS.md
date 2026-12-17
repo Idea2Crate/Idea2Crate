@@ -1,82 +1,36 @@
-# Project instructions
+# 项目约定
 
-This repository owns its instructions, hooks and CI. Maintain them here through
-the project's normal review process. This template is a starting point; retain
-only rules appropriate to the project and add its verified development commands
-and links to product and architecture documents.
+本项目在自己的评审流程中维护说明、钩子和 CI。使用此模板时保留适合本项目的规则，补充已核实的开发命令、产品要求和架构文档链接。
 
-## Responsibility and scope
+使用助手提交改动的人对正确性、许可、评审回复和发布负责。改动前阅读现有代码和项目文档。
 
-- A human is accountable for contributions made with an agent, including
-  correctness, review responses, licensing and publication.
-- Establish the intended outcome and observable acceptance criteria. Read the
-  current code and project documents before choosing an implementation.
-- Preserve unrelated work. Keep changes focused, remove superseded code and
-  state, and prefer existing libraries and platform behavior over new machinery.
-- Keep interfaces small and explicit. Separate reusable logic from platform
-  adapters; explain compatibility changes and provide a migration when needed.
-- Use dedicated patch/edit tools for text changes. Use a programmatic rewrite
-  only when the transformation itself requires parsing or computation; explain
-  why and inspect its diff.
-- Apply only relevant skills after reading their instructions. A skill does not
-  authorize actions beyond the user's request. Ask about material conflicts;
-  continue independent work that does not depend on the answer.
+## 开发和评审
 
-## Checks and testing
+- 先明确目标和可观察的验收标准。先读代码、复现现象，再选方案。核实问题描述和评审建议。
+- 保留无关改动。优先采用系统、框架和现有库的标准能力。移除已替代的代码和状态，保持接口小而明确。兼容性发生变化时说明影响，必要时提供迁移方式。
+- 编辑文本用专用补丁或编辑工具。只有转换本身需要复杂解析或计算时才用脚本改写，先说明理由，完成后核对并展示差异。文件数量和操作便利性不能作为例外。
+- 仅使用与任务相关的技能，使用前阅读对应的 `SKILL.md`。技能不能扩大任务授权。遇到实质冲突时说明原因，解决后再做依赖该决定的工作。其余工作继续。
+- 最后复核全部差异，检查范围、正确性、过期实现和文档。报告实际执行的检查、失败和未覆盖项，不把未做的验收记为通过。
+- 仓库文档只保留当前使用方法、架构、开发命令和长期维护规则。PR 标题简短，正文和进度评论只列问题与修复，面向不了解内部背景的贡献者。技术评审结论和验收证据放在对应 PR 评论。省略对话、调试流水、个人路径及内部协作细节。
 
-- Use the project's pinned toolchain and dependency lockfiles. Run its formatter,
-  lint and relevant tests, including documented required checks.
-- Do not add unit tests for simple, reversible, low-impact changes, or tests that
-  merely restate the implementation.
-- Add unit tests only for important, error-prone behavior. Implementation
-  complexity, file processing, configuration validation or network requests
-  alone do not justify adding tests.
-- Test observable behavior and failure boundaries. Focus on inputs and outputs;
-  avoid checking internal fields one by one, implementation details or every
-  conditional branch.
-- Prefer existing checks, targeted smoke tests and verification with real inputs
-  and outputs.
-- Temporary tools, one-off scripts and experimental helpers usually need no new
-  unit tests. Validate them by running them and fix issues found in actual use.
-- When changing related logic, simplify or remove redundant, obsolete or brittle
-  tests, including tests that repeat behavior handled by libraries or frameworks.
-- Keep tests appropriate to the change. Once relevant checks pass, broaden or
-  repeat testing only for new changes, failures or unresolved concerns.
-- Review the final diff and report checks actually run, failures and material
-  gaps. Never claim an unperformed acceptance check.
+## 验证原则
 
-## Contributions and publication
+- 使用项目锁定的工具链和依赖。运行格式化检查、静态检查、相关测试和规定的全部检查。通过后只因新改动、失败或尚未排除的风险扩大或重复验证。
+- 优先复用现有检查、定向冒烟测试和真实输入输出。临时工具、一次性脚本和实验通常直接运行验证，修复实际发现的问题。
+- 只为重要且易出错的行为加单元测试。测试可观察结果与失败边界，避免逐字段核对内部状态、复述实现或遍历每个分支。简单、可逆、影响小的改动不加单元测试。实现复杂、文件处理、配置校验或调用网络接口本身均不足以成为加测理由。
+- 修改相关逻辑时，精简或删除重复、失效、脆弱的测试，包括重复验证框架和共享库自身行为的测试。保留必要的回归覆盖。
+- 验证使用合成或可丢弃的数据和隔离目录。操作桌面、真实截图、写剪贴板、修改登录项和安装软件均须有对应授权。模拟测试不能证明原生行为。
 
-- Use [Semantic Versioning 2.0.0](https://semver.org/) for releases. Define the
-  public compatibility contract and select the version based on changes to it.
-  Use prerelease identifiers for early builds. Published versions are immutable.
+## 提交与发布
 
-- Follow the repository's branch and review process. Do not bypass required
-  checks, hooks or branch protections. Preserve security and LFS hooks when
-  installing the project's local hooks.
-- Use Conventional Commits: `type(scope): description`, with optional scope and
-  `!` for breaking changes. Explain incompatible changes and migration in the
-  body. Keep PR titles short.
-- PR bodies and PR progress comments contain only problem and fix lists for
-  contributors without internal context. Omit conversations, debugging history
-  and piles of implementation details. Put technical review findings in comments
-  on the corresponding PR. Keep personal paths and internal coordination out
-  of repository documentation.
-- Ordinary changes and merges do not authorize a release, release-version bump,
-  tag, package publication, distribution upload or paid service. Perform those
-  only when explicitly requested. Keep publication credentials out of PR jobs.
+- 采用[语义化版本 2.0.0](https://semver.org/lang/zh-CN/)，先定义公共兼容性约定，再根据变更选择版本。早期构建标注预发布标识。已发布版本和文件不可替换。
+- 按本项目的分支与评审流程工作。先检查环境中已有的工具和组件，按本地权限要求准备环境。
+- 使用 Conventional Commits，格式为 `type(scope): description`，范围可省略。破坏性变更加 `!`，正文说明不兼容点和迁移方式。
+- 安装本地提交钩子时保留其他工具管理的钩子，包括安全和 Git LFS 检查。核对格式化改动后再提交。不得绕过钩子、必需检查或分支保护。
+- 版本号变更、打标签、发版、发布软件包、上传分发文件和使用付费服务均须明确授权。普通开发和合并授权不包含这些操作。执行外部操作前核对授权范围。
 
-## Secrets, data and dependencies
+## 凭据、数据与依赖
 
-- Never commit credentials, private keys, tokens, personal data, private
-  screenshots, local configuration, caches or build output. Do not print them
-  in logs, PRs, artifacts or error reports. Use protected secret storage with
-  minimal scope. If a secret is exposed, stop propagation and report it for
-  revocation; deleting a file does not revoke a credential.
-- Check dependency licenses and preserve required copyright and attribution.
-  Pin external workflow actions to full commit SHAs; use minimal permissions
-  and finite timeouts. Do not expose secrets to untrusted PR execution.
-- Respect user data and system permissions. Tests use generated or disposable
-  data and isolated destinations. Desktop interaction, real screenshots,
-  clipboard writes, login items and installation require task authorization;
-  simulated UI tests do not prove native platform behavior.
+- 禁止提交凭据、私钥、令牌、个人数据、私人截图、本地配置、缓存和构建产物。不得将这些敏感内容写入日志、PR、构建附件或错误报告。凭据仅存放于最小授权范围的受保护存储。发现泄露立即停止传播并报告以便吊销。删除文件不能撤销凭据。
+- 检查依赖许可，保留必要的版权和署名。外部 Actions 固定到完整提交 SHA，共享自动化使用不可变版本、最小权限和有限超时。PR 不得接触发布凭据，不向不受信任的任务提供任何密钥。
+- 获批的发布操作必须能从下载文件追溯到已审查的提交。签名凭据仅存于项目受保护的发布环境。打包后复核最终文件校验值和适用的签名。
