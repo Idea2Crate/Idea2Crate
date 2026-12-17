@@ -21,7 +21,7 @@
 
 - `src/observe.rs` 和 `src/desktop.rs` 提供共享接口。`src/platform/` 选择原生或浏览器实现，处理截图、剪贴板、指针和提示。原生后端读取 egui 画布。
 - `src/platform/browser/` 管理启动、桥接、视口和窗口合成，通过 `web` 导出浏览器接口。`assets/` 放随包交付的 HTML 和 JS，`sysroot/` 实现 WASM 的 `std::fs` 和 `std::thread`。构建入口为 [sysroot/build.py](../crates/idea2crate-virtual-desktop/sysroot/build.py)。
-- `src/bin/i2app/` 下的 `package/` 读写包，`site/desktop.rs` 为本地服务和静态导出组装同一桌面和应用清单。`serve/` 处理 HTTP 和实时挂载，`site/` 写出完整桌面或独立应用。移动源码时保持 `/client.mjs`、`/launch.mjs` 和引用的模块网址稳定。CLI 旁的 `apps/` 装预置包，仓库的 `apps/` 存放源码。
+- `src/bin/i2app/` 下的 `package/` 读写包，`desktop.rs` 组装桌面和应用清单，`embedded.rs` 提供共享运行时。`serve/` 按需读取包和实时挂载，处理 HTTP 响应头及 Range 请求。`site/` 写出带内容摘要的相对路径和静态站点入口。移动源码时保持 `/client.mjs`、`/launch.mjs` 和引用的模块网址稳定。CLI 旁的 `apps/` 装预置包，仓库的 `apps/` 存放源码。
 
 桌面页面管理输入、窗口、工作区和剪贴板，监测应用是否失去响应。每个应用的 Worker 按需绘制到 OffscreenCanvas。背景画布绘制壁纸和快捷方式。`workspace-capture.mjs` 负责截图授权、收集帧和按堆叠顺序合成可见窗口，和应用图标共用 RGBA 校验。
 

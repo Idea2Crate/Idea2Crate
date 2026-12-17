@@ -1,6 +1,7 @@
 mod asset;
 mod cargo_config;
 mod cli;
+mod desktop;
 mod embedded;
 mod mounts;
 mod package;

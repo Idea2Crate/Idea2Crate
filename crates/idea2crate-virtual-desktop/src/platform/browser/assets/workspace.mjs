@@ -22,8 +22,6 @@ const packageChooser = byId('choose-package');
 const activeMenu = byId('active-menu');
 const contextMenu = byId('context-menu');
 const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byId('version').dataset.hostApi);
-const isStatic = desktop.hasAttribute('data-static');
-const sessionPath = isStatic ? '' : `session/${pageToken()}/`;
 const apps = new Map();
 const workspaceFiles = new WorkspaceFiles();
 const clipboard = new DesktopClipboard(!desktop.hasAttribute('data-no-system-clipboard'));
@@ -75,7 +73,7 @@ function tile(app, source) {
   block.className = 'tile';
   const initial = [...app.name][0].toUpperCase();
   block.textContent = initial;
-  source ??= app.icon_url && sessionPath + app.icon_url;
+  source ??= app.icon_url;
   if (!source && app.icon_png) {
     if (!iconUrls.has(app.app_id)) {
       const bytes = Uint8Array.from(app.icon_png);
@@ -223,7 +221,7 @@ function start(app, generation = 0) {
   if (autostart) delete desktop.dataset.startupError;
   try {
     const id = pageToken();
-    const address = new URL(app.local ? app.url : sessionPath + app.url, location.href);
+    const address = new URL(app.url, location.href);
     const surface = document.createElement('canvas');
     surface.title = app.name;
     surface.dataset.appId = app.app_id;
@@ -750,24 +748,22 @@ window.addEventListener('resize', scheduleDesktopPaint);
 icons.addEventListener('load', scheduleDesktopPaint, true);
 icons.addEventListener('error', scheduleDesktopPaint, true);
 
-async function startDesktop() {
-  if (isStatic && !desktop.hasAttribute('data-no-service-worker') && !crossOriginIsolated && window.parent === window) {
-    const {reloadForIsolation} = await import('./site-isolation.mjs');
-    if (await reloadForIsolation()) return;
-  }
+export async function startDesktop(base = '') {
   const {packages, development} = await (await fetch('./catalog.json')).json();
-  for (const app of packages) {
+  for (const app of development) app.development = true;
+  for (const app of packages.concat(development)) {
     if (app.preinstalled) app.name = t(app.app_id);
+    app.url = base + app.url;
+    if (app.icon_url) app.icon_url = base + app.icon_url;
     apps.set(app.app_id, app);
   }
-  for (const app of development) apps.set(app.app_id, {...app, development: true});
   renderShortcuts();
   desktop.dataset.ready = '';
   if (startupApp) await open(apps.get(startupApp));
 }
 
-startDesktop().catch(error => {
+export function desktopFailed(error) {
   renderShortcuts();
   if (startupApp) desktop.dataset.startupError = error.message;
   notice(error.message);
-});
+}

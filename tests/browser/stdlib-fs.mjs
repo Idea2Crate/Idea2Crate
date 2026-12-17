@@ -98,6 +98,8 @@ async function chooseDraft(app, file, fromRoot = false) {
 
 async function checkFileDialog(app) {
   const note = app.byKey('NoteText');
+  // A reopen must replace an edit. The previous value can still be visible while the picker closes.
+  await note.fill('Unsaved change');
   await chooseDraft(app, 'draft.txt');
   await waitForControl(app, 'NoteText', 'Written by std::fs');
   assert.equal((await note.read()).value, 'Written by std::fs');
