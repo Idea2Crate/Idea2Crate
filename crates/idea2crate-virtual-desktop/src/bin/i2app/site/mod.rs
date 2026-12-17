@@ -1,18 +1,16 @@
 //! Build browser entry pages and export them for static hosting.
-pub(crate) mod desktop;
 mod page;
 
 use crate::{
     Result,
     asset::Assets,
     cli::ExportSiteOptions,
-    embedded, mounts,
+    desktop, embedded, mounts,
     package::{self, Bundle, MANIFEST, Version},
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
     fs,
     io::{self, ErrorKind, Read},
     path::Path,
@@ -25,20 +23,23 @@ pub(super) const URL_COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'~');
 const ISOLATION_MODULE: &str = "site-isolation.mjs";
 
-fn runtime_assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
-    let thread_path = bundle.thread_runtime_path();
-    let mut assets = bundle.assets;
-    assets.insert(thread_path, embedded::THREADS.into());
-    mounts::overlay(&mut assets, live_files);
-    let manifest = mounts::manifest(&assets, &mounts::Files::new(), "")?;
-    assets.insert(mounts::MANIFEST.into(), manifest);
-    assets.extend([
-        ("i18n.mjs".into(), embedded::I18N.into()),
-        ("launch.mjs".into(), embedded::LAUNCH.into()),
-        ("mounts.mjs".into(), embedded::MOUNTS.into()),
-        ("LICENSE.txt".into(), embedded::LICENSE.into()),
-    ]);
-    Ok(assets)
+fn desktop(options: &ExportSiteOptions) -> Result<Assets> {
+    let mut desktop = desktop::build(
+        &options.input,
+        |path| package::open(path, &options.input.bindings, false),
+        |id, explicit, mut bundle| {
+            if explicit {
+                mounts::copy(&mut bundle.assets, &options.copy.files)?;
+            }
+            let assets = embedded::application(bundle)?;
+            Ok((format!("apps/{id}/{}/", digest(&assets)?), assets))
+        },
+    )?;
+    if options.no_service_worker {
+        desktop.attributes.push_str(" data-no-service-worker");
+    }
+    let links = page::render_links(&options.link, &mut desktop.assets)?;
+    Ok(desktop.page(embedded::SITE, &links))
 }
 
 fn digest(assets: &Assets) -> Result<String> {
@@ -84,10 +85,7 @@ fn standalone(options: &ExportSiteOptions, source: &Path) -> Result<Assets> {
     let mut bundle = package::open(source, &options.input.bindings, false)?;
     let name = match &options.name {
         Some(name) => {
-            if source
-                .extension()
-                .is_some_and(|ext| ext == package::EXTENSION)
-            {
+            if package::is_package(source) {
                 return Err("--name requires .wasm or .js input".into());
             }
             version_bindings(&mut bundle)?;
@@ -108,7 +106,7 @@ fn standalone(options: &ExportSiteOptions, source: &Path) -> Result<Assets> {
     };
     mounts::copy(&mut bundle.assets, &options.copy.files)?;
     let entry = bundle.entry.clone();
-    let mut assets = runtime_assets(bundle, &BTreeMap::new())?;
+    let mut assets = embedded::application(bundle)?;
     let html = page::render_export(
         &name,
         &entry,
@@ -140,7 +138,7 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
             return Err("copying files requires an explicit app input".into());
         }
         _ if options.name.is_some() => return Err("--name requires one .wasm or .js input".into()),
-        _ => desktop::build(&options.input, &mounts::Files::new(), Some(&options))?.assets,
+        _ => desktop(&options)?,
     };
     if options.no_service_worker {
         assets.remove(ISOLATION_MODULE);
@@ -160,9 +158,7 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
             return Err(format!("asset cannot be exported as a file: {name:?}").into());
         }
         let path = completed.join(name);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        fs::create_dir_all(path.parent().ok_or("missing asset directory")?)?;
         io::copy(&mut asset.reader(), &mut fs::File::create_new(path)?)?;
     }
     // Windows cannot rename a directory over an existing one, even if empty.

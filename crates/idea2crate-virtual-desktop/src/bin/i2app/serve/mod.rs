@@ -2,7 +2,7 @@
 mod http;
 mod transport;
 
-use crate::{Result, cli::RunOptions, mounts, site::desktop};
+use crate::{Result, cli::RunOptions, desktop, embedded, mounts, package};
 
 pub(super) fn run(options: RunOptions) -> Result<()> {
     tokio::runtime::Builder::new_multi_thread()
@@ -23,12 +23,21 @@ async fn run_apps(options: RunOptions) -> Result<()> {
             return Err("the TLS private key must be outside the mounted files".into());
         }
     }
-    let desktop = desktop::build(&options.input, &files, None)?;
-    http::serve(
-        desktop.assets,
-        desktop.files,
-        options.address(desktop.default_port),
-        transport,
-    )
-    .await
+    let mut live = mounts::Files::new();
+    let desktop = desktop::build(
+        &options.input,
+        |path| package::open(path, &options.input.bindings, true),
+        |id, explicit, mut bundle| {
+            let prefix = format!("apps/{id}/");
+            if explicit {
+                mounts::overlay(&mut bundle.assets, &files);
+                for (name, file) in &files {
+                    live.insert(format!("{prefix}{name}"), file.clone());
+                }
+            }
+            Ok((prefix, embedded::application(bundle)?))
+        },
+    )?;
+    let address = options.address(if desktop.autostart { 0 } else { 8080 });
+    http::serve(desktop.page(embedded::RUN, ""), live, address, transport).await
 }

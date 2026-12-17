@@ -102,7 +102,7 @@ pub fn pack(options: PackOptions) -> Result<()> {
     let output_path = options
         .output
         .unwrap_or_else(|| options.source.with_extension(EXTENSION));
-    if output_path.extension() != Some(OsStr::new(EXTENSION)) {
+    if !is_package(&output_path) {
         return Err("output path must end in .i2app".into());
     }
     let (mut bundle, wasm_bindgen_version) =
@@ -168,8 +168,12 @@ fn load_bindings(
     }
 }
 
+pub fn is_package(path: &Path) -> bool {
+    path.extension() == Some(OsStr::new(EXTENSION))
+}
+
 pub fn open(path: &Path, bindings: &BindingOptions, on_demand: bool) -> Result<Bundle> {
-    if path.extension() == Some(OsStr::new(EXTENSION)) {
+    if is_package(path) {
         return read_archive(path, on_demand);
     }
     let load = if on_demand { open_asset } else { read_asset };
