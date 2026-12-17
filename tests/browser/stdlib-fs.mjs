@@ -121,7 +121,7 @@ async function checkFileDialog(app) {
 async function serveSites(sites) {
   const types = {
     '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript',
-    '.wasm': 'application/wasm', '.json': 'application/json',
+    '.wasm': 'application/wasm', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png',
   };
   staticServer = createServer(async (request, response) => {
     try {
@@ -152,12 +152,16 @@ try {
   const bundle = join(directory, 'notes.i2app');
   const site = join(directory, 'site');
   const publicSite = join(directory, 'public');
+  const desktop = join(directory, 'desktop');
+  const extra = join(directory, 'extra.i2app');
   await writeFile(packaged, 'Packaged draft');
   await writeFile(live, 'Live draft 你好');
   execFileSync(cli, ['pack', wasm, '-c', `${packaged}:notes/draft.txt`, '-o', bundle]);
   execFileSync(cli, ['export-site', bundle, '-o', site]);
   execFileSync(cli, ['export-site', wasm, '--name', 'Notes', '-c',
     `${packaged}:notes/draft.txt`, '-o', publicSite]);
+  execFileSync(cli, ['export-site', '--desktop', '--no-system-clipboard', bundle, '-o', desktop]);
+  execFileSync(cli, ['pack', wasm, '--app-id', 'test.extra', '--name', 'Extra', '--app-version', '0.1.0', '-o', extra]);
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
   const page = await browser.newPage({locale: 'en-US'});
@@ -172,8 +176,8 @@ try {
   await checkDraft(page, desktopUrl, 'Live draft 你好');
   const packagedApp = await run(bundle, '-m', `${live}:notes/draft.txt`);
   await checkDraft(page, packagedApp.desktopUrl, 'Live draft 你好');
-  const staticOrigin = await serveSites(new Map([['demo', site], ['public', publicSite]]));
-  for (const prefix of ['demo/', 'public/']) {
+  const staticOrigin = await serveSites(new Map([['demo', site], ['public', publicSite], ['desktop', desktop]]));
+  for (const prefix of ['demo/', 'public/', 'desktop/']) {
     const url = new URL(prefix, staticOrigin);
     const response = await fetch(url);
     assert.equal(response.headers.has('cross-origin-opener-policy'), false);
@@ -188,6 +192,18 @@ try {
     assert.ok(await page.evaluate(() => crossOriginIsolated));
     assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.ready).scope), url.href);
   }
+  // Installing a package must not replace the worker that isolates this desktop.
+  await page.locator('#package').setInputFiles(extra);
+  await page.locator('#install-confirm').click();
+  const icon = page.locator('#dock button[data-app-id="test.extra"]');
+  await icon.click();
+  const installed = new VirtualDesktopPage(page, {canvas: 'canvas[data-app-id="test.extra"]'});
+  await installed.ready();
+  await (await waitForControl(installed, 'NoteText')).fill('Temporary note');
+  await page.reload();
+  await page.locator('#desktop[data-ready]').waitFor();
+  assert.equal(await icon.count(), 0);
+  assert.ok(await page.evaluate(() => crossOriginIsolated));
   assert.equal(await readFile(packaged, 'utf8'), 'Packaged draft');
   assert.equal(await readFile(live, 'utf8'), 'Live draft 你好');
   console.log('PASS: Notes writes mounted files in memory, reload restores the originals, and the server rejects writes');

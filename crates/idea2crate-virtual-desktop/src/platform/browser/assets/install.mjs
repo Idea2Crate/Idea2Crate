@@ -70,6 +70,7 @@ export class LocalPackages {
   }
 
   async inspect(blob) {
+    if (document.querySelector('#desktop[data-no-service-worker]')) throw Error(t('installDisabled'));
     if (!navigator.serviceWorker) throw Error(t('installHttps'));
     if (blob.size > limit) throw Error(t('installTooLarge'));
     const {files, read} = await zipIndex(blob);
@@ -130,13 +131,9 @@ export class LocalPackages {
   }
 
   async #connect() {
-    const service = navigator.serviceWorker;
-    await service.register('./local-app-worker.mjs', {updateViaCache: 'none'});
-    const registration = await service.ready;
-    if (!registration.active.scriptURL.endsWith('/local-app-worker.mjs')) {
-      throw Error(t('installWorkerInactive'));
-    }
-    service.addEventListener('message', event => this.#reply(event));
+    const {pageWorker} = await import('./site-isolation.mjs');
+    const worker = await pageWorker();
+    navigator.serviceWorker.addEventListener('message', event => this.#reply(event));
     const channel = new MessageChannel();
     try {
       return await new Promise((resolve, reject) => {
@@ -145,7 +142,7 @@ export class LocalPackages {
           clearTimeout(timer);
           resolve(data);
         };
-        registration.active.postMessage('client-id', [channel.port2]);
+        worker.postMessage('client-id', [channel.port2]);
       });
     } finally {
       channel.port1.close();

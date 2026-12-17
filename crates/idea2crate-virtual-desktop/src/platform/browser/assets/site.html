@@ -59,8 +59,8 @@ canvas { width: 100%; height: 100%; display: block; }
 </footer>
 <script type="module">
 const name = document.querySelector('meta[name="application-name"]').content;
-const {language, t} = await import('./i18n.mjs');
-document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+const {translatePage, t} = await import('./i18n.mjs');
+translatePage();
 document.title = t('title', name);
 const status = document.querySelector('#status');
 const message = document.querySelector('#status-message');
@@ -81,9 +81,6 @@ if (download) download.textContent = t('download', name);
 const links = document.querySelector('#app-links');
 links.setAttribute('aria-label', t('links'));
 if (download || links.childElementCount) links.dataset.keyboardLink = t('pageLinks');
-if (language === 'zh') {
-  for (const link of links.querySelectorAll('[data-label-zh]')) link.textContent = link.dataset.labelZh;
-}
 let slow;
 
 canvas.addEventListener('webglcontextlost', () => {

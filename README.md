@@ -6,13 +6,15 @@
 
 ## 在浏览器运行 egui 应用
 
-打开[记事本示例](https://idea2crate.github.io/Idea2Crate/examples/notes/)，编辑示例文本或新建文档窗口。每个页面拥有独立的桌面，刷新后丢弃本次更改。
+打开[在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)，从顶部 Dock 启动记事本。保存一份文档，再从文件管理器打开它。每个标签页都有独立的工作区，刷新会清空本次更改和临时安装的应用。
 
 要在本机运行，请下载适合 Apple 芯片 Mac 或 Linux x86-64 的归档和对应的 `.sha256`，按[发布说明](docs/releases/1.0.0-alpha.4.md)校验、解压。在 `virtual-desktop` 目录运行以下命令，再打开终端打印的网址。
 
 ```sh
 ./bin/i2app run -p 0 --no-system-clipboard
 ```
+
+用 `./bin/i2app export-site --no-system-clipboard -o site` 可将同一桌面导出到静态站点。要加入自己的应用，见[导出到 GitHub Pages](crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages)。
 
 桌面和应用共享同一来源，只运行可信的应用。macOS 版使用固定自签名证书，未经 Apple 公证。详见[安全报告](docs/releases/1.0.0-alpha.4-security.md)。
 

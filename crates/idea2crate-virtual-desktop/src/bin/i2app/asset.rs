@@ -23,6 +23,12 @@ pub struct Asset {
     size: u64,
 }
 
+impl From<&'static [u8]> for Asset {
+    fn from(bytes: &'static [u8]) -> Self {
+        Bytes::from_static(bytes).into()
+    }
+}
+
 impl From<Vec<u8>> for Asset {
     fn from(bytes: Vec<u8>) -> Self {
         Bytes::from(bytes).into()

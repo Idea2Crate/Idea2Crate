@@ -1,4 +1,5 @@
 //! Build browser entry pages and export them for static hosting.
+pub(crate) mod desktop;
 mod page;
 
 use crate::{
@@ -13,7 +14,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{self, ErrorKind},
+    io::{self, ErrorKind, Read},
     path::Path,
 };
 
@@ -27,55 +28,36 @@ const ISOLATION_MODULE: &str = "site-isolation.mjs";
 fn runtime_assets(bundle: Bundle, live_files: &mounts::Files) -> Result<Assets> {
     let thread_path = bundle.thread_runtime_path();
     let mut assets = bundle.assets;
-    assets.insert(thread_path, embedded::THREADS.to_vec().into());
+    assets.insert(thread_path, embedded::THREADS.into());
     mounts::overlay(&mut assets, live_files);
     let manifest = mounts::manifest(&assets, &mounts::Files::new(), "")?;
     assets.insert(mounts::MANIFEST.into(), manifest);
     assets.extend([
-        ("i18n.mjs".into(), embedded::I18N.to_vec().into()),
-        ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
-        ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
-        (
-            "LICENSE.txt".into(),
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/LICENSE"))
-                .to_vec()
-                .into(),
-        ),
+        ("i18n.mjs".into(), embedded::I18N.into()),
+        ("launch.mjs".into(), embedded::LAUNCH.into()),
+        ("mounts.mjs".into(), embedded::MOUNTS.into()),
+        ("LICENSE.txt".into(), embedded::LICENSE.into()),
     ]);
     Ok(assets)
 }
 
-pub(super) fn guest_assets(bundle: Bundle, files: &mounts::Files) -> Result<Assets> {
-    let mut assets = runtime_assets(bundle, files)?;
-    assets.insert(
-        "app-worker.mjs".into(),
-        embedded::APP_WORKER.to_vec().into(),
-    );
-    Ok(assets)
-}
-
-pub(super) fn local_install_assets() -> Assets {
-    BTreeMap::from([
-        ("i18n.mjs".into(), embedded::I18N.to_vec().into()),
-        ("install.mjs".into(), embedded::INSTALL.to_vec().into()),
-        (
-            "app-worker.mjs".into(),
-            embedded::APP_WORKER.to_vec().into(),
-        ),
-        ("app-host.mjs".into(), embedded::APP_HOST.to_vec().into()),
-        ("app-input.mjs".into(), embedded::APP_INPUT.to_vec().into()),
-        ("wallpaper.mjs".into(), embedded::WALLPAPER.to_vec().into()),
-        (
-            "local-app-worker.mjs".into(),
-            embedded::LOCAL_APP_WORKER.to_vec().into(),
-        ),
-        ("launch.mjs".into(), embedded::LAUNCH.to_vec().into()),
-        ("mounts.mjs".into(), embedded::MOUNTS.to_vec().into()),
-        (
-            "i2app-threads.mjs".into(),
-            embedded::THREADS.to_vec().into(),
-        ),
-    ])
+fn digest(assets: &Assets) -> Result<String> {
+    let mut hash = Sha256::new();
+    let mut buffer = [0; 32 * 1024];
+    for (name, asset) in assets {
+        hash.update((name.len() as u64).to_le_bytes());
+        hash.update(name);
+        hash.update(asset.len().to_le_bytes());
+        let mut reader = asset.reader();
+        loop {
+            let n = reader.read(&mut buffer)?;
+            if n == 0 {
+                break;
+            }
+            hash.update(&buffer[..n]);
+        }
+    }
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn version_bindings(bundle: &mut Bundle) -> Result<()> {
@@ -84,18 +66,7 @@ fn version_bindings(bundle: &mut Bundle) -> Result<()> {
         .remove(MANIFEST)
         .ok_or("missing binding metadata")?;
     let mut version: Version = serde_json::from_slice(&manifest.contents()?)?;
-    let mut hash = Sha256::new();
-    for (name, asset) in &bundle.assets {
-        hash.update((name.len() as u64).to_le_bytes());
-        hash.update(name);
-        hash.update(asset.len().to_le_bytes());
-        hash.update(asset.contents()?);
-    }
-    let digest: String = hash
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = digest(&bundle.assets)?;
     let prefix = format!("app-{digest}/pkg");
     bundle.entry = format!("{prefix}/{}", bundle.entry);
     bundle.assets = std::mem::take(&mut bundle.assets)
@@ -109,18 +80,9 @@ fn version_bindings(bundle: &mut Bundle) -> Result<()> {
     Ok(())
 }
 
-pub fn export(options: ExportSiteOptions) -> Result<()> {
-    let output = options.output;
-    let parent = output.parent().ok_or("output must name a directory")?;
-    let parent = if parent.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        parent
-    };
-    check_destination(&output)?;
-    let source = options.source;
-    let mut bundle = package::open(&source, &options.bindings, false)?;
-    let name = match options.name {
+fn standalone(options: &ExportSiteOptions, source: &Path) -> Result<Assets> {
+    let mut bundle = package::open(source, &options.input.bindings, false)?;
+    let name = match &options.name {
         Some(name) => {
             if source
                 .extension()
@@ -129,7 +91,7 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
                 return Err("--name requires .wasm or .js input".into());
             }
             version_bindings(&mut bundle)?;
-            name
+            name.clone()
         }
         None => bundle.install.as_ref().map_or_else(
             || {
@@ -157,13 +119,31 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
     )?;
     assets.extend([
         ("index.html".into(), html.into_bytes().into()),
-        ("client.mjs".into(), embedded::CLIENT.to_vec().into()),
+        ("client.mjs".into(), embedded::CLIENT.into()),
+        (ISOLATION_MODULE.into(), embedded::SITE_ISOLATION.into()),
     ]);
-    if !options.no_service_worker {
-        assets.insert(
-            ISOLATION_MODULE.into(),
-            embedded::SITE_ISOLATION.to_vec().into(),
-        );
+    Ok(assets)
+}
+
+pub fn export(options: ExportSiteOptions) -> Result<()> {
+    let output = &options.output;
+    let parent = output.parent().ok_or("output must name a directory")?;
+    let parent = if parent.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        parent
+    };
+    check_destination(output)?;
+    let mut assets = match options.input.apps.as_slice() {
+        [source] if !options.desktop => standalone(&options, source)?,
+        [] if !options.copy.files.is_empty() => {
+            return Err("copying files requires an explicit app input".into());
+        }
+        _ if options.name.is_some() => return Err("--name requires one .wasm or .js input".into()),
+        _ => desktop::build(&options.input, &mounts::Files::new(), Some(&options))?.assets,
+    };
+    if options.no_service_worker {
+        assets.remove(ISOLATION_MODULE);
     }
     fs::create_dir_all(parent)?;
     let staging = tempfile::tempdir_in(parent)?;
@@ -186,8 +166,8 @@ pub fn export(options: ExportSiteOptions) -> Result<()> {
         io::copy(&mut asset.reader(), &mut fs::File::create_new(path)?)?;
     }
     // Windows cannot rename a directory over an existing one, even if empty.
-    if check_destination(&output)? {
-        fs::remove_dir(&output)?;
+    if check_destination(output)? {
+        fs::remove_dir(output)?;
     }
     fs::rename(completed, output)?;
     Ok(())

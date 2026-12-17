@@ -101,7 +101,7 @@ const messages = {
   installIcon: ['The application icon must be a PNG of at most 512 KiB.', '应用图标必须是不超过 512 KiB 的 PNG。'],
   installUnexpected: ['Unexpected i2app file: {0}', 'i2app 应用包包含意外文件：{0}'],
   installWorkerTimeout: ['The package worker did not respond.', '应用包服务未响应。'],
-  installWorkerInactive: ['The local package worker is not active.', '本地应用包服务未启动。'],
+  installDisabled: ['This site disabled local package installation.', '此站点已停用本地应用安装。'],
   installRead: ['Could not read {0}.', '无法读取 {0}。'],
   loading: ['Loading interactive demo…', '正在加载交互演示…'],
   runtimeLoading: ['Loading…', '正在加载…'],
@@ -129,6 +129,9 @@ export function t(key, ...values) {
 
 export function translatePage() {
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
+  if (language === 'zh') {
+    for (const link of document.querySelectorAll('[data-label-zh]')) link.textContent = link.dataset.labelZh;
+  }
   for (const element of document.querySelectorAll('[data-text]')) {
     const {text, values} = element.dataset;
     element.textContent = t(text, ...(values?.split('|') ?? []));

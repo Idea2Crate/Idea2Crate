@@ -22,7 +22,8 @@ const packageChooser = byId('choose-package');
 const activeMenu = byId('active-menu');
 const contextMenu = byId('context-menu');
 const localPackages = new LocalPackages(byId('about').dataset.packageFormat, byId('version').dataset.hostApi);
-const sessionPath = `session/${pageToken()}/`;
+const isStatic = desktop.hasAttribute('data-static');
+const sessionPath = isStatic ? '' : `session/${pageToken()}/`;
 const apps = new Map();
 const workspaceFiles = new WorkspaceFiles();
 const clipboard = new DesktopClipboard(!desktop.hasAttribute('data-no-system-clipboard'));
@@ -749,7 +750,11 @@ window.addEventListener('resize', scheduleDesktopPaint);
 icons.addEventListener('load', scheduleDesktopPaint, true);
 icons.addEventListener('error', scheduleDesktopPaint, true);
 
-try {
+async function startDesktop() {
+  if (isStatic && !desktop.hasAttribute('data-no-service-worker') && !crossOriginIsolated && window.parent === window) {
+    const {reloadForIsolation} = await import('./site-isolation.mjs');
+    if (await reloadForIsolation()) return;
+  }
   const {packages, development} = await (await fetch('./catalog.json')).json();
   for (const app of packages) {
     if (app.preinstalled) app.name = t(app.app_id);
@@ -759,8 +764,10 @@ try {
   renderShortcuts();
   desktop.dataset.ready = '';
   if (startupApp) await open(apps.get(startupApp));
-} catch (error) {
+}
+
+startDesktop().catch(error => {
   renderShortcuts();
   if (startupApp) desktop.dataset.startupError = error.message;
   notice(error.message);
-}
+});

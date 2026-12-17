@@ -33,7 +33,7 @@ pub enum Command {
     /// Direct .wasm input requires a matching wasm-bindgen version.
     Pack(PackOptions),
 
-    /// Export an application for static hosting
+    /// Export a desktop or a standalone application for static hosting
     ///
     /// Includes a .nojekyll file for GitHub Pages. Direct .wasm input requires a matching wasm-bindgen version.
     ExportSite(ExportSiteOptions),
@@ -55,13 +55,13 @@ pub struct CargoConfigOptions {
 #[derive(Args)]
 pub struct ExportSiteOptions {
     #[command(flatten)]
-    pub bindings: BindingOptions,
+    pub input: AppInputs,
     #[command(flatten)]
     pub copy: CopyOptions,
 
-    /// Compiled .wasm, generated .js entry or .i2app package
-    #[arg(value_name = "INPUT", value_parser = PathBufValueParser::new().try_map(parse_app_path))]
-    pub source: PathBuf,
+    /// Include the full desktop even with a single input (automatic for zero or multiple apps)
+    #[arg(long, conflicts_with = "name")]
+    pub desktop: bool,
 
     /// New or empty directory for the complete desktop site
     #[arg(short, long, value_name = "DIRECTORY")]
@@ -79,30 +79,36 @@ pub struct ExportSiteOptions {
     #[arg(long, requires = "name", value_name = "URL")]
     pub download: Option<String>,
 
-    /// Add a footer link or copy a local public file and link to it. Repeat for each link.
-    #[arg(long, requires = "name", num_args = 2, value_names = ["LABEL[|ZH_LABEL]", "URL_OR_FILE"])]
+    /// Add a link to About on the desktop or to the standalone footer. Repeat for each link.
+    #[arg(long, num_args = 2, value_names = ["LABEL[|ZH_LABEL]", "URL_OR_FILE"])]
     pub link: Vec<String>,
 }
 
 #[derive(Args)]
-pub struct RunOptions {
+pub struct AppInputs {
     #[command(flatten)]
     pub bindings: BindingOptions,
-
-    /// Mount a host file or directory at a relative app path. Repeat for each mount.
-    #[arg(short = 'm', long = "mount", value_name = "SOURCE:LOGICAL_PATH", value_parser = FileMapping::parse)]
-    pub mounts: Vec<FileMapping>,
 
     /// Start each desktop page with clipboard sharing limited to that page
     #[arg(long)]
     pub no_system_clipboard: bool,
 
-    /// One or more .i2app packages, or a single .wasm or .js input
+    /// .i2app packages or a single .wasm or .js input. Omit to use the bundled desktop.
     #[arg(
         value_name = "APP",
         value_parser = PathBufValueParser::new().try_map(parse_app_path)
     )]
     pub apps: Vec<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct RunOptions {
+    #[command(flatten)]
+    pub input: AppInputs,
+
+    /// Mount a host file or directory at a relative app path. Repeat for each mount.
+    #[arg(short = 'm', long = "mount", value_name = "SOURCE:LOGICAL_PATH", value_parser = FileMapping::parse)]
+    pub mounts: Vec<FileMapping>,
 
     /// IPv4 or IPv6 address, or localhost
     #[arg(short, long, value_name = "ADDRESS", default_value = "127.0.0.1", value_parser = parse_bind, overrides_with = "bind")]

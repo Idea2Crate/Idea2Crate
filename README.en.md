@@ -1,8 +1,8 @@
 # Idea2Crate
 
-[简体中文](README.md) · [Try Notes](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download Virtual Desktop 1.0.0-alpha.4](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
+[简体中文](README.md) · [Open the desktop](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download Virtual Desktop 1.0.0-alpha.4](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
 
-Virtual Desktop runs egui apps in a browser. Each page gets a fresh workspace. Edit a document in Notes and open a second window. Reload the page to reset the workspace. [Snip2Pin](https://github.com/Idea2Crate/Snip2Pin) is a separate desktop app with a [browser demo](https://idea2crate.github.io/Snip2Pin/).
+Virtual Desktop runs egui apps in a browser. Open Notes from the Dock, save a document, then open it in Files. Each tab has a separate workspace. Reloading clears edits and temporary app installations. [Snip2Pin](https://github.com/Idea2Crate/Snip2Pin) has its own [browser demo](https://idea2crate.github.io/Snip2Pin/).
 
 ## Run locally
 
@@ -21,7 +21,9 @@ Open the printed loopback address. Only run trusted apps. They share an origin w
 
 Use the launcher, macro and CLI from the same release. Start with the [Notes example](examples/notes/) and the [integration guide](crates/idea2crate-virtual-desktop/docs/quick-start.md). Reuse the native eframe app factory and keep OS services in platform adapters. The release includes the Rust 1.99.0 WebAssembly standard libraries. Raw WASM packaging needs `wasm-bindgen` 0.2.130.
 
-Use `i2app run` for development, `i2app pack` for an installable bundle and `i2app export-site` for static hosting. The [browser client](crates/idea2crate-virtual-desktop/) drives real input in an isolated browser context. Validate native behavior on each supported OS.
+Use `i2app run` for development and `i2app pack` to create a bundle. Run `i2app export-site --no-system-clipboard -o site` to publish the full desktop. To include an app, use `i2app export-site --desktop app.i2app --no-system-clipboard -o site`. A single input without `--desktop` opens as a standalone page. Serve the output directory over HTTPS or loopback HTTP.
+
+The [browser client](crates/idea2crate-virtual-desktop/) drives real input in an isolated browser context. Validate native behavior on each supported OS.
 
 The [integration skill](skills/idea2crate-virtual-desktop/SKILL.md) covers these steps. Invoke the [repository setup skill](skills/idea2crate-repo-setup/SKILL.md) explicitly to create or revise project rules. Projects own their instructions and CI.
 

@@ -230,8 +230,8 @@ try {
   const mixedUrl = await startServer(isolated, ['-p', '0', notesBundle, installable[1]], options);
   const catalog = async url => (await (await fetch(new URL('catalog.json', url))).json()).packages;
   const installedWithMount = await startServer(isolated, ['-p', '0', installable[0], ...mounts], options);
-  assert.deepEqual((await catalog(installedWithMount)).map(app => app.app_id).sort(), ['org.idea2crate.app-manager', 'org.idea2crate.notes']);
   const appsWithMount = await catalog(installedWithMount);
+  assert.deepEqual(appsWithMount.map(app => app.app_id).sort(), ['org.idea2crate.app-manager', 'org.idea2crate.notes']);
   const notesGuest = new URL(appsWithMount.find(app => app.app_id === 'org.idea2crate.notes').url, installedWithMount);
   const unrelatedGuest = new URL(appsWithMount.find(app => app.app_id === 'org.idea2crate.app-manager').url, installedWithMount);
   await writeFile(draftFile, 'Edited after starting the installable app');
@@ -242,8 +242,19 @@ try {
   assert.equal(await readFile(join(overlaidSite, 'files/notes/draft.txt'), 'utf8'), 'Edited live draft');
 
   const explicit = await startServer(isolated, ['-p', '0', ...installable.slice(0, 2)], options);
-  assert.deepEqual((await catalog(explicit)).map(app => [app.app_id, app.preinstalled]),
+  const servedApps = await catalog(explicit);
+  assert.deepEqual(servedApps.map(app => [app.app_id, app.preinstalled]),
     [['org.idea2crate.app-manager', true], ['org.idea2crate.notes', false], ['org.idea2crate.settings', false]]);
+  const desktop = join(empty, 'desktop');
+  execFileSync(isolated, ['export-site', ...installable.slice(0, 2), '-o', desktop], options);
+  const exportedApps = JSON.parse(await readFile(join(desktop, 'catalog.json'), 'utf8')).packages;
+  const metadata = ({url, icon_url, ...app}) => app;
+  assert.deepEqual(exportedApps.map(metadata), servedApps.map(metadata));
+  for (const [index, app] of exportedApps.entries()) {
+    const script = await readFile(join(desktop, app.url, app.entry));
+    const served = servedApps[index];
+    assert.deepEqual(script, Buffer.from(await (await fetch(new URL(served.url + served.entry, explicit))).arrayBuffer()));
+  }
 
   for (const path of installable.slice(0, 2)) {
     await copyFile(path, join(defaultApps, basename(path)));
