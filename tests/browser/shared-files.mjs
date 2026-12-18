@@ -96,6 +96,7 @@ try {
   };
   await closeSecond();
   await (await waitForControl(notes, 'Cancel')).click();
+  await notes.waitForSnapshot(state => !state.controls.some(control => control.key === 'Discard'));
   assert.equal((await second.read()).value, 'Separate document');
   await closeSecond();
   await (await waitForControl(notes, 'Discard')).click();
