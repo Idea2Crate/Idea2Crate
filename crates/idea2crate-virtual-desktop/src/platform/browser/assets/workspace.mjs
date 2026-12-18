@@ -11,7 +11,7 @@ translatePage();
 
 const byId = id => document.getElementById(id);
 const desktop = byId('desktop');
-const startupApp = desktop.dataset.sandboxAutostart;
+let startupApp;
 const observe = new URLSearchParams(location.search).has('observe');
 const backdrop = byId('wallpaper');
 const dock = byId('dock');
@@ -250,6 +250,7 @@ function start(app, generation = 0) {
       workspace: (...args) => workspaceFiles.call(id, ...args),
     });
     activate(guest);
+    surface.focus({preventScroll: true});
     renderShortcuts();
     applicationsChanged();
     notice('');
@@ -749,7 +750,8 @@ icons.addEventListener('load', scheduleDesktopPaint, true);
 icons.addEventListener('error', scheduleDesktopPaint, true);
 
 export async function startDesktop(base = '') {
-  const {packages, development} = await (await fetch('./catalog.json')).json();
+  const {packages, development, startup = []} = await (await fetch('./catalog.json')).json();
+  [startupApp] = startup;
   for (const app of development) app.development = true;
   for (const app of packages.concat(development)) {
     if (app.preinstalled) app.name = t(app.app_id);
@@ -758,8 +760,9 @@ export async function startDesktop(base = '') {
     apps.set(app.app_id, app);
   }
   renderShortcuts();
+  // Launch from back to front so the first positional app keeps focus.
+  for (const id of startup.reverse()) start(apps.get(id));
   desktop.dataset.ready = '';
-  if (startupApp) await open(apps.get(startupApp));
 }
 
 export function desktopFailed(error) {

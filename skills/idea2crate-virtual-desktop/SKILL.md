@@ -23,7 +23,7 @@ description: 为已有 egui 应用接入或更新 Idea2Crate Virtual Desktop，�
 
 - 用与 CLI 匹配的版本重新构建，用 `i2app run -p 0` 启动。并行构建各用独立进程。使用临时数据和同一版本的 `/client.mjs`，通过 `new VirtualDesktopPage(page)` 操作页面。并行测试各用独立 BrowserContext。
 - 使用名称和图标打包，从桌面或 Dock 重新打开。英文 Dock 的无障碍名称为 `<app name> in Dock`。内置记事本和系统设置也遵循此流程。
-- 发布完整桌面用 `i2app export-site --desktop app.i2app --no-system-clipboard -o site`。单个输入省略 `--desktop` 会生成独立页面。用普通静态服务器在部署子路径验证首次加载、临时安装、跨应用输入和刷新重置。
+- 发布完整桌面用 `i2app export-site --desktop app.i2app --no-system-clipboard -o site`。单个输入省略桌面选项会生成独立页面。先核对 CLI 帮助。支持 `--no-open` 时，普通包自动打开，`--no-open` 只修饰紧随的一个包，`--open` 只启动内置应用。用普通静态服务器在部署子路径验证启动窗口、按需加载、临时安装、跨应用输入和刷新重置。
 - 在小子窗口验证完整提示和点击穿透。保持指针静止，遮住控件或关闭窗口，确认提示消失。涉及截图时再开一个应用，提示可见时分别取消和完成截图，检查成图。
 - 浏览器用于快速回归。各支持平台仍须在虚拟机或实体机上验证真实窗口堆叠、系统权限及应用使用的原生服务。
 

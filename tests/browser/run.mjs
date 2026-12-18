@@ -227,7 +227,8 @@ try {
   await mkdir(defaultApps);
   const managerBundle = installable[2];
   await copyFile(managerBundle, join(defaultApps, basename(managerBundle)));
-  const mixedUrl = await startServer(isolated, ['-p', '0', notesBundle, installable[1]], options);
+  const mixed = [notesBundle, installable[1], '--no-open', failureBundle, '--no-open', installable[0]];
+  const mixedUrl = await startServer(isolated, ['-p', '0', ...mixed], options);
   const catalog = async url => (await (await fetch(new URL('catalog.json', url))).json()).packages;
   const installedWithMount = await startServer(isolated, ['-p', '0', installable[0], ...mounts], options);
   const appsWithMount = await catalog(installedWithMount);
@@ -247,7 +248,8 @@ try {
     [['org.idea2crate.app-manager', true], ['org.idea2crate.notes', false], ['org.idea2crate.settings', false]]);
   const desktop = join(empty, 'desktop');
   execFileSync(isolated, ['export-site', ...installable.slice(0, 2), '-o', desktop], options);
-  const exportedApps = JSON.parse(await readFile(join(desktop, 'catalog.json'), 'utf8')).packages;
+  const {packages: exportedApps, startup} = JSON.parse(await readFile(join(desktop, 'catalog.json'), 'utf8'));
+  assert.deepEqual(startup, ['org.idea2crate.notes', 'org.idea2crate.settings']);
   const metadata = ({url, icon_url, ...app}) => app;
   assert.deepEqual(exportedApps.map(metadata), servedApps.map(metadata));
   for (const [index, app] of exportedApps.entries()) {
@@ -261,6 +263,14 @@ try {
   }
   execFileSync(command, ['pack', notesWasm, '--app-id', 'dev.example.notes', '--name', 'Other Notes',
     '--app-version', '0.1.0', '-o', join(defaultApps, 'other-notes.i2app')]);
+  const demo = join(empty, 'demo');
+  const conflict = spawnSync(isolated, ['export-site', installable[0], '--no-open', installable[0], '-o', demo], options);
+  assert.match(conflict.stderr.toString(), /conflicting startup options for org\.idea2crate\.notes/);
+  const invalid = spawnSync(isolated, ['export-site', '--open', 'dev.example.notes', '-o', demo], options);
+  assert.match(invalid.stderr.toString(), /--open: no bundled application/);
+  execFileSync(isolated, ['export-site', '--no-open', failureBundle, '--open', 'notes',
+    '--open', 'org.idea2crate.notes', '-o', demo], options);
+  assert.deepEqual(JSON.parse(await readFile(join(demo, 'catalog.json'), 'utf8')).startup, ['org.idea2crate.notes']);
   const defaults = await startServer(isolated, ['--port=0', '--bind', '::'], options);
   assert.deepEqual((await catalog(defaults)).map(app => [app.app_id, app.preinstalled]),
     [['dev.example.notes', false], ['org.idea2crate.app-manager', true], ['org.idea2crate.notes', true], ['org.idea2crate.settings', true]]);
