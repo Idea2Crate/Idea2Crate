@@ -11,8 +11,8 @@
 
 - `index.html` 加载桌面入口和样式。`workspace.mjs` 根据 `catalog.json` 显示图标和 Dock，打开 `startup` 中指定的应用。其余应用的 JS 和 WASM 等用户启动时再加载。
 - `apps/<应用 ID>/<内容摘要>/` 保存各应用的 JS、WASM、图标及文件。资源变化会生成新目录，避免新旧绑定混用。
-- `site-isolation.mjs` 在导出目录内补充隔离响应头，并向当前页面请求用户临时安装的包资源。
-  传入 `--no-service-worker` 后由服务器提供隔离，浏览器本地安装不可用。其他站点已有的 Worker 不会被替换。
+- `site-isolation.mjs` 补充隔离响应头，重新校验导出根目录的入口、应用列表和运行时，并向当前页面请求临时安装的包资源。带内容摘要的应用目录沿用服务器缓存策略。
+  传入 `--no-service-worker` 时由服务器提供隔离，浏览器本地安装不可用。建议为根目录文件设置 `Cache-Control: no-cache`，避免更新后浏览器沿用旧的启动配置。其他站点已有的 Worker 不会被替换。
 - `--link` 添加的链接显示在桌面版本对话框里。公开文件复制到 `links/`。使用 `--no-system-clipboard` 可以默认断开系统剪贴板。
 
 ## 独立应用

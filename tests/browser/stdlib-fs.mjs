@@ -138,7 +138,10 @@ async function serveSites(sites) {
       if (prefix === 'demo' && parts.join('/') === 'files/notes/draft.txt') {
         await holdDraftRead;
       }
-      response.writeHead(200, {'Content-Type': types[extname(path)] ?? 'application/octet-stream'}).end(file);
+      response.writeHead(200, {
+        'Content-Type': types[extname(path)] ?? 'application/octet-stream',
+        'Cache-Control': 'max-age=600',
+      }).end(file);
     } catch {
       response.writeHead(404).end();
     }
@@ -178,7 +181,8 @@ try {
   await checkDraft(page, desktopUrl, 'Live draft 你好');
   const packagedApp = await run(bundle, '-m', `${live}:notes/draft.txt`);
   await checkDraft(page, packagedApp.desktopUrl, 'Live draft 你好');
-  const staticOrigin = await serveSites(new Map([['demo', site], ['public', publicSite], ['desktop', desktop]]));
+  const sites = new Map([['demo', site], ['public', publicSite], ['desktop', desktop]]);
+  const staticOrigin = await serveSites(sites);
   for (const prefix of ['demo/', 'public/', 'desktop/']) {
     const url = new URL(prefix, staticOrigin);
     const response = await fetch(url);
@@ -206,6 +210,11 @@ try {
   await page.locator('#desktop[data-ready]').waitFor();
   assert.equal(await icon.count(), 0);
   assert.ok(await page.evaluate(() => crossOriginIsolated));
+  // Revisit a cached standalone demo after a desktop was deployed at the same URL.
+  sites.set('demo', desktop);
+  await page.goto(new URL('demo/', staticOrigin).href);
+  await new VirtualDesktopPage(page).ready();
+  assert.equal(await page.locator('#desktop canvas.app-surface').count(), 1);
   assert.equal(await readFile(packaged, 'utf8'), 'Packaged draft');
   assert.equal(await readFile(live, 'utf8'), 'Live draft 你好');
   console.log('PASS: Notes writes mounted files in memory, reload restores the originals, and the server rejects writes');

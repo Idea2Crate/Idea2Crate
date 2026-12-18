@@ -68,7 +68,9 @@ if (typeof ServiceWorkerGlobalScope !== 'undefined' && self instanceof ServiceWo
     if (request.method !== 'GET' && request.method !== 'HEAD') return;
 
     event.respondWith((async () => {
-      const response = await fetch(request);
+      // Revalidate the entry page, catalog and runtime together. App files live in versioned subdirectories.
+      const revalidate = request.cache === 'default' && new URL('.', request.url).href === root;
+      const response = await fetch(request, revalidate ? {cache: 'no-cache'} : undefined);
       if (response.type !== 'basic' || response.redirected) return response;
       const headers = new Headers(response.headers);
       headers.set('Cross-Origin-Opener-Policy', 'same-origin');
