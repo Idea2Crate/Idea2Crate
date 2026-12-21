@@ -14,8 +14,12 @@ cli="$2"
 umask 077
 work="$(mktemp -d)"
 keychain="$work/distribution.keychain-db"
+original=()
 cleanup() {
     status=$?
+    if (( ${#original[@]} )); then
+        security list-keychains -d user -s "${original[@]}" || status=1
+    fi
     if [[ -f "$keychain" ]]; then security delete-keychain "$keychain" || status=1; fi
     rm -rf "$work" || status=1
     exit "$status"
@@ -38,6 +42,12 @@ if [[ "$1" == --sign ]]; then
     printf '::add-mask::%s\n' "$password"
     printf '%s' "$MACOS_SELF_SIGNED_P12_BASE64" | base64 --decode -o "$work/identity.p12"
     unset MACOS_SELF_SIGNED_P12_BASE64
+    # macOS 15 requires the keychain in the search list even with codesign --keychain.
+    while IFS= read -r line; do
+        line="${line#*\"}"
+        original+=("${line%\"*}")
+    done < <(security list-keychains -d user)
+    (( ${#original[@]} > 0 ))
     security create-keychain -p "$password" "$keychain"
     security unlock-keychain -p "$password" "$keychain"
     security import "$work/identity.p12" -P "$MACOS_SELF_SIGNED_P12_PASSWORD" -k "$keychain" -x -T /usr/bin/codesign
@@ -45,6 +55,7 @@ if [[ "$1" == --sign ]]; then
     security set-key-partition-list -S apple-tool:,apple:,codesign: -k "$password" "$keychain" >/dev/null
     security find-certificate -p "$keychain" | openssl x509 -outform der -out "$work/import.der"
     echo "$leaf_sha256  $work/import.der" | shasum -a 256 -c -
+    security list-keychains -d user -s "$keychain" "${original[@]}"
     codesign --force --keychain "$keychain" --sign "$identity" --identifier "$identifier" "$cli"
 fi
 
