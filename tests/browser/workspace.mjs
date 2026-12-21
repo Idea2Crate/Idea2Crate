@@ -101,7 +101,9 @@ try {
   const notesApp = await open(appIds.notes);
   const canvas = await notesApp.surface().boundingBox();
   const notesWindow = (await notesApp.snapshot()).windows[0];
-  const [left, top] = notesWindow.bounds;
+  const [left, top, right, bottom] = notesWindow.bounds;
+  assert.ok(right - left > 600 && bottom - top > 440,
+    'the Notes title and frame must fit outside the requested 600 × 440 content area');
   const sampleY = Math.floor(canvas.y + top + 96);
   async function assertWallpaperAt(x, y, reason) {
     const png = await page.screenshot({clip: {x, y, width: 1, height: 1}});

@@ -3,7 +3,7 @@ use crate::{
     BrowserSession, Clipboard,
     desktop::{CapturedDesktop, Desktop},
 };
-use egui::{Context, LayerId, Rect, Ui};
+use egui::{Context, LayerId, Rect, Ui, emath::GuiRounding as _};
 use std::sync::mpsc::SyncSender;
 
 #[derive(Default)]
@@ -61,8 +61,6 @@ pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
 
 impl Desktop {
     pub(crate) fn install(ctx: &Context) -> Self {
-        // Applications can choose their initial desktop size through egui's style.
-        ctx.all_styles_mut(|style| style.spacing.default_area_size = egui::vec2(420.0, 440.0));
         Self {
             sandbox: BrowserSession::install(ctx),
         }
@@ -117,24 +115,30 @@ impl Desktop {
             (state.surface.hosted, !state.surface.main_window_hidden)
         };
         let available = ui.max_rect();
-        let initial = if hosted {
-            let size = ui.spacing().default_area_size.min(available.size() * 0.86);
-            Rect::from_center_size(available.center(), size)
-        } else {
+        let frame = window_frame(ui.ctx());
+        // Window::default_size includes the frame, heading and separator.
+        let title_height = ui.text_style_height(&egui::TextStyle::Heading)
+            + frame.inner_margin.sum().y
+            + frame.stroke.width;
+        let content = ui
+            .spacing()
+            .default_area_size
+            .round_to_pixels(ui.pixels_per_point());
+        let size = (content + frame.total_margin().sum() + egui::vec2(0.0, title_height))
+            .min(available.size());
+        let mut offset = (available.size() - size) * 0.5;
+        if !hosted {
             ui.painter()
                 .rect_filled(available, 0.0, ui.visuals().panel_fill);
-            let inset = available.shrink(12.0);
-            let size = egui::vec2(460.0, 620.0).min(inset.size().max(egui::Vec2::ZERO));
-            Rect::from_min_size(inset.min, size)
-        };
+            offset = offset.min(egui::Vec2::splat(12.0));
+        }
         let mut window = egui::Window::new(title)
             .id(id)
             .constrain_to(available)
-            .default_pos(initial.min)
-            .default_size(initial.size())
+            .default_rect(Rect::from_min_size(available.min + offset, size))
             .min_size(egui::vec2(160.0, 110.0))
             .max_size(available.size())
-            .frame(window_frame(ui.ctx()))
+            .frame(frame)
             .collapsible(false)
             .fade_in(false)
             .fade_out(false);
