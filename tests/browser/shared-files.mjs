@@ -72,10 +72,11 @@ try {
   const picker = page.locator('#file-dialog');
   await notes.byKey('OpenMore').click();
   await picker.waitFor();
+  // The DOM dialog can appear before the worker reports the disabled toolbar.
+  await notes.waitForSnapshot(({controls}) => controls.some(c => c.key === 'SaveAs' && c.disabled));
   await page.keyboard.press('Escape');
   await picker.waitFor({state: 'hidden'});
-  await notes.waitForSnapshot(state => state.controls.some(control => control.key === 'SaveAs' && !control.disabled));
-  await notes.byKey('SaveAs').click();
+  await (await waitForControl(notes, 'SaveAs')).click();
   await picker.locator('#file-name').fill(filename);
   await picker.locator('#file-submit').click();
   await waitForControl(notes, 'Saved');
