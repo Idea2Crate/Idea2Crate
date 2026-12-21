@@ -44,6 +44,16 @@ pub(crate) fn window_edge(ctx: &Context) -> egui::Stroke {
     )
 }
 
+// egui registers the window before layout. Its response has this frame's bounds.
+pub(super) fn set_window_bounds(node: &mut egui::accesskit::Node, bounds: Rect) {
+    node.set_bounds(egui::accesskit::Rect::new(
+        f64::from(bounds.min.x),
+        f64::from(bounds.min.y),
+        f64::from(bounds.max.x),
+        f64::from(bounds.max.y),
+    ));
+}
+
 pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
     let style = ctx.global_style();
     let (surface, line) = if style.visuals.dark_mode {
@@ -145,9 +155,13 @@ impl Desktop {
         if hosted {
             window = window.open(&mut open);
         }
-        let shown = window.show(ui.ctx(), |ui| show_app(ui)).is_some();
+        let shown = window.show(ui.ctx(), |ui| show_app(ui));
         self.sandbox.0.lock().surface.main_window_hidden = !open;
-        if !shown {
+        if let Some(window) = shown {
+            ui.ctx().accesskit_node_builder(window.response.id, |node| {
+                set_window_bounds(node, window.response.rect);
+            });
+        } else {
             // Keep the app running so it can still draw independent windows.
             show_app(&mut ui.new_child(egui::UiBuilder::new().invisible()));
         }

@@ -864,13 +864,7 @@ fn merge_tree(
         root.nodes.push((id, node));
     }
     root.nodes[parent].1.set_children(children);
-    // The final shell response includes the result of laying out the contents.
-    root.nodes[parent].1.set_bounds(accesskit::Rect::new(
-        f64::from(bounds.min.x),
-        f64::from(bounds.min.y),
-        f64::from(bounds.max.x),
-        f64::from(bounds.max.y),
-    ));
+    super::surface::set_window_bounds(&mut root.nodes[parent].1, bounds);
     if focused {
         root.focus = if child.focus == child_root {
             shell
