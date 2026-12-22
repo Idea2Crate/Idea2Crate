@@ -146,7 +146,9 @@ cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-
 `pack INPUT -o OUTPUT.i2app`。已有的 `.egsx` 包可以直接把后缀改成 `.i2app`，沿用原有 ZIP 内容和包版本。
 
 直接用 `run` 启动单个原始 WASM 时会自动打开应用主窗口。
-主窗口和应用创建的其他窗口共享画布。
+主窗口和应用创建的其他窗口共享画布。应用可在创建时通过 egui 的
+`style.spacing.default_area_size` 指定主窗口的初始内容区大小，单位为逻辑点。
+宿主另计标题栏和边框。可用空间不足时窗口会缩小，应用应允许内容滚动或重新排布。
 拖动标题栏移动窗口，拖动边缘或端角缩放。多应用桌面的图标和顶部 Dock 由宿主管理。
 Virtual Desktop 将标准 `show_viewport_deferred` 的子窗口显示在同一桌面上。
 回调保留自己的 `ViewportId` 和窗口内坐标。应用仍通过标准 `close_requested()`

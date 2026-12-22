@@ -3,7 +3,7 @@ use crate::{
     BrowserSession, Clipboard,
     desktop::{CapturedDesktop, Desktop},
 };
-use egui::{Context, LayerId, Rect, Ui};
+use egui::{Context, LayerId, Rect, Ui, emath::GuiRounding as _};
 use std::sync::mpsc::SyncSender;
 
 #[derive(Default)]
@@ -44,6 +44,16 @@ pub(crate) fn window_edge(ctx: &Context) -> egui::Stroke {
     )
 }
 
+// egui registers the window before layout. Its response has this frame's bounds.
+pub(super) fn set_window_bounds(node: &mut egui::accesskit::Node, bounds: Rect) {
+    node.set_bounds(egui::accesskit::Rect::new(
+        f64::from(bounds.min.x),
+        f64::from(bounds.min.y),
+        f64::from(bounds.max.x),
+        f64::from(bounds.max.y),
+    ));
+}
+
 pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
     let style = ctx.global_style();
     let (surface, line) = if style.visuals.dark_mode {
@@ -61,8 +71,6 @@ pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
 
 impl Desktop {
     pub(crate) fn install(ctx: &Context) -> Self {
-        // Applications can choose their initial desktop size through egui's style.
-        ctx.all_styles_mut(|style| style.spacing.default_area_size = egui::vec2(420.0, 440.0));
         Self {
             sandbox: BrowserSession::install(ctx),
         }
@@ -117,33 +125,43 @@ impl Desktop {
             (state.surface.hosted, !state.surface.main_window_hidden)
         };
         let available = ui.max_rect();
-        let initial = if hosted {
-            let size = ui.spacing().default_area_size.min(available.size() * 0.86);
-            Rect::from_center_size(available.center(), size)
-        } else {
+        let frame = window_frame(ui.ctx());
+        // Window::default_size includes the frame, heading and separator.
+        let title_height = ui.text_style_height(&egui::TextStyle::Heading)
+            + frame.inner_margin.sum().y
+            + frame.stroke.width;
+        let content = ui
+            .spacing()
+            .default_area_size
+            .round_to_pixels(ui.pixels_per_point());
+        let size = (content + frame.total_margin().sum() + egui::vec2(0.0, title_height))
+            .min(available.size());
+        let mut offset = (available.size() - size) * 0.5;
+        if !hosted {
             ui.painter()
                 .rect_filled(available, 0.0, ui.visuals().panel_fill);
-            let inset = available.shrink(12.0);
-            let size = egui::vec2(460.0, 620.0).min(inset.size().max(egui::Vec2::ZERO));
-            Rect::from_min_size(inset.min, size)
-        };
+            offset = offset.min(egui::Vec2::splat(12.0));
+        }
         let mut window = egui::Window::new(title)
             .id(id)
             .constrain_to(available)
-            .default_pos(initial.min)
-            .default_size(initial.size())
+            .default_rect(Rect::from_min_size(available.min + offset, size))
             .min_size(egui::vec2(160.0, 110.0))
             .max_size(available.size())
-            .frame(window_frame(ui.ctx()))
+            .frame(frame)
             .collapsible(false)
             .fade_in(false)
             .fade_out(false);
         if hosted {
             window = window.open(&mut open);
         }
-        let shown = window.show(ui.ctx(), |ui| show_app(ui)).is_some();
+        let shown = window.show(ui.ctx(), |ui| show_app(ui));
         self.sandbox.0.lock().surface.main_window_hidden = !open;
-        if !shown {
+        if let Some(window) = shown {
+            ui.ctx().accesskit_node_builder(window.response.id, |node| {
+                set_window_bounds(node, window.response.rect);
+            });
+        } else {
             // Keep the app running so it can still draw independent windows.
             show_app(&mut ui.new_child(egui::UiBuilder::new().invisible()));
         }
