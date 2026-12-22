@@ -402,7 +402,6 @@ impl Document {
             && !self.confirm_close
             && self.replace.is_none();
         let (new, found) = egui::Panel::top("notes-tools")
-            .resizable(false)
             .frame(toolbar)
             .show(ui, |ui| {
                 ui.add_enabled_ui(enabled, |ui| self.tools(ui, editor))
@@ -410,9 +409,10 @@ impl Document {
             })
             .inner;
         egui::Panel::bottom("notes-status")
-            .resizable(false)
             .frame(toolbar)
             .show(ui, |ui| {
+                // A text-only row measures shorter during egui's initial sizing pass.
+                ui.set_min_height(ui.spacing().interact_size.y);
                 ui.horizontal(|ui| {
                     if let Some(path) = &self.path {
                         let path = path.display().to_string();
