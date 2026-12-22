@@ -72,7 +72,7 @@ pub struct ExportSiteOptions {
     pub no_service_worker: bool,
 
     /// Generate a public demo page with this title from .wasm or Web .js input
-    #[arg(long, value_parser = NonEmptyStringValueParser::new())]
+    #[arg(long, value_parser = NonEmptyStringValueParser::new(), conflicts_with_all = ["open", "no_open"])]
     pub name: Option<String>,
 
     /// HTTPS link to the application download
@@ -89,16 +89,30 @@ pub struct AppInputs {
     #[command(flatten)]
     pub bindings: BindingOptions,
 
+    /// Start a bundled app by ID or short name (e.g. notes). Repeat for more apps.
+    #[arg(long, value_name = "APP_ID")]
+    pub open: Vec<String>,
+
+    /// Add this input to the desktop without launching it. Repeat for each such input.
+    #[arg(long, value_name = "APP", value_parser = PathBufValueParser::new().try_map(parse_app_path))]
+    pub no_open: Vec<PathBuf>,
+
     /// Start each desktop page with clipboard sharing limited to that page
     #[arg(long)]
     pub no_system_clipboard: bool,
 
-    /// .i2app packages or a single .wasm or .js input. Omit to use the bundled desktop.
+    /// Apps to open on startup: .i2app packages or a single .wasm or .js input.
     #[arg(
         value_name = "APP",
         value_parser = PathBufValueParser::new().try_map(parse_app_path)
     )]
     pub apps: Vec<PathBuf>,
+}
+
+impl AppInputs {
+    pub fn is_empty(&self) -> bool {
+        self.apps.is_empty() && self.no_open.is_empty()
+    }
 }
 
 #[derive(Args)]

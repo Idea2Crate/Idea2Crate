@@ -106,9 +106,9 @@ pub struct DirectoryEntry {
 }
 
 /// Display a selectable directory listing. The second value indicates activation.
-pub fn directory_list(
+pub fn directory_list<'a>(
     ui: &mut egui::Ui,
-    entries: &[DirectoryEntry],
+    entries: impl IntoIterator<Item = &'a DirectoryEntry>,
     selected: Option<&Path>,
     max_height: f32,
 ) -> Option<(usize, bool)> {
@@ -119,7 +119,7 @@ pub fn directory_list(
             (max_height - ListColumns::HEADER_HEIGHT - ui.spacing().item_spacing.y).max(0.0),
         )
         .show(ui, |ui| {
-            for (index, entry) in entries.iter().enumerate() {
+            for (index, entry) in entries.into_iter().enumerate() {
                 let selected = selected == Some(entry.path.as_path());
                 let kind = if entry.directory {
                     Text::Folder
@@ -134,11 +134,10 @@ pub fn directory_list(
                     format!("{} B", entry.size)
                 };
                 let name = entry.name.to_string_lossy();
-                let response = columns.row(ui, 28.0, selected, [&name, kind.get(), &size], |ui| {
-                    let (icon, _) =
-                        ui.allocate_exact_size(egui::vec2(16.0, 28.0), egui::Sense::hover());
-                    directory_icon(ui, icon.center(), entry.directory);
+                let icon = egui::Atom::paint(egui::Vec2::splat(20.0), |ui, args| {
+                    directory_icon(ui, args.rect.center(), entry.directory);
                 });
+                let response = columns.row(ui, 34.0, selected, [&name, kind.get(), &size], icon);
                 let response = tag(&format!("entry:{}", entry.path.display()), response);
                 if response.clicked() {
                     clicked = Some((
@@ -155,7 +154,7 @@ fn directory_icon(ui: &egui::Ui, center: egui::Pos2, folder: bool) {
     let painter = ui.painter();
     if folder {
         let origin = center - egui::vec2(7.0, 6.0);
-        let color = ui.visuals().selection.bg_fill;
+        let color = ui.visuals().hyperlink_color;
         painter.rect_filled(
             egui::Rect::from_min_size(origin, egui::vec2(7.0, 5.0)),
             2,

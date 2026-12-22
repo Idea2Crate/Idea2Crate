@@ -13,7 +13,7 @@ pub(super) fn run(options: RunOptions) -> Result<()> {
 
 async fn run_apps(options: RunOptions) -> Result<()> {
     let transport = transport::Transport::from_options(&options)?;
-    if options.input.apps.is_empty() && !options.mounts.is_empty() {
+    if options.input.is_empty() && !options.mounts.is_empty() {
         return Err("mounting files requires an explicit app input".into());
     }
     let files = mounts::collect(&options.mounts)?;
@@ -38,6 +38,10 @@ async fn run_apps(options: RunOptions) -> Result<()> {
             Ok((prefix, embedded::application(bundle)?))
         },
     )?;
-    let address = options.address(if desktop.autostart { 0 } else { 8080 });
+    let address = options.address(if desktop.single_development_app {
+        0
+    } else {
+        8080
+    });
     http::serve(desktop.page(embedded::RUN, ""), live, address, transport).await
 }

@@ -16,10 +16,11 @@ i2app run target/my_app.i2app
 
 打开命令打印的回环网址。包内含入口、处理后的 WASM、JS 模块和 `version.json`，可用 `unzip -l` 查看。省略 `-o` 时在输入文件旁生成同名包。开发时可以直接 `run` 原始 WASM，在内存生成绑定，或配置 [Cargo runner](docs/quick-start.md#用-cargo-run-启动)。
 
-- 本机运行单个无安装元数据的应用时可自动打开。多应用从桌面或 Dock 启动。CLI 旁 `apps/` 中的五个内置应用受保护。带安装信息的普通应用可以在当前页面卸载。无安装信息的包随服务会话提供。
+- `run` 和桌面模式的 `export-site` 默认打开命令行上的普通包。用 `--no-open 包路径` 只添加一个包，用 `--open notes` 启动内置记事本。参见[指定启动应用](docs/quick-start.md#指定启动应用)。
+- CLI 旁 `apps/` 中的五个内置应用受保护。带安装信息的普通应用可以在当前页面卸载。无安装信息的包随服务会话提供。
 - `run --mount` 只读挂载实时文件，`pack --copy` 和 `export-site --copy` 将资源复制到输出。参数可重复，格式为 `源路径:应用路径`。命令行资源优先于包内同路径文件。
 - 普通 Web 构建通过 `files/` 读取资源。用 `i2app cargo-config` 选择配套标准库后可直接调用 `std::fs` 和 [`std::thread`](docs/quick-start.md#用-rust-线程执行后台任务)。挂载文件修改只写入应用内存。同一桌面页共享 `/workspace` 下的非挂载文件，刷新清空。
-- `i2app export-site -o site` 导出完整桌面。用 `--desktop app.i2app` 加入一个应用，或直接列出多个包。单个输入省略 `--desktop` 时导出独立预览。详见[静态站点](docs/static-site.md)。
+- `i2app export-site -o site` 导出完整桌面。用 `--desktop app.i2app` 加入一个应用，或直接列出多个包。单个输入省略桌面选项时导出独立预览。详见[静态站点](docs/static-site.md)。
 
 ## 窗口、截图与提示
 

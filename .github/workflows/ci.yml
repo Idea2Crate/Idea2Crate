@@ -43,7 +43,7 @@ jobs:
         run: |
           cargo check --locked --workspace --lib --all-features
           cargo check --release --locked -p virtual-desktop-notes
-          cargo clippy --release --locked -p virtual-desktop-notes -p virtual-desktop-tools --target wasm32-unknown-unknown -- -D warnings
+          cargo clippy --release --locked -p virtual-desktop-notes -p virtual-desktop-tools -p virtual-desktop-system-settings --target wasm32-unknown-unknown -- -D warnings
           cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
           cargo build --release --locked -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools -p virtual-desktop-startup-failure --target wasm32-unknown-unknown
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0

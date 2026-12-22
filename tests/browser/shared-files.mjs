@@ -10,7 +10,7 @@ const appIds = {
 };
 
 const url = process.argv[2];
-assert.ok(url, 'Provide the URL of i2app run with the threaded Notes and Files packages');
+assert.ok(url, 'Provide the URL of the threaded desktop with --open notes');
 const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
 const filename = 'shared-example.txt';
@@ -53,6 +53,12 @@ try {
   const requests = [];
   page.on('request', request => requests.push(request.url()));
   await page.goto(url);
+  await page.locator(`canvas[data-app-id="${appIds.notes}"]`).waitFor();
+  const startup = new VirtualDesktopPage(page, {canvas: '#canvas'});
+  await startup.ready();
+  await waitForControl(startup, 'NoteText');
+  assert.equal(requests.filter(address => new URL(address).pathname.endsWith('.wasm')).length, 1,
+    'only Notes loads before the user opens another application');
   await stretch(page, await open(page, appIds.tasks), 110);
   const notes = await open(page, appIds.notes);
   const {id: rootId} = (await notes.snapshot()).windows[0];
@@ -91,6 +97,7 @@ try {
   };
   await closeSecond();
   await (await waitForControl(notes, 'Cancel')).click();
+  await notes.waitForSnapshot(state => !state.controls.some(control => control.key === 'Discard'));
   assert.equal((await second.read()).value, 'Separate document');
   await closeSecond();
   await (await waitForControl(notes, 'Discard')).click();
@@ -102,7 +109,20 @@ try {
 
   const files = await open(page, appIds.files);
   assert.equal(new URL(await files.address()).origin, new URL(url).origin);
-  await (await waitForControl(files, `entry:/workspace/${filename}`)).click();
+  await waitForControl(files, `entry:/workspace/${filename}`);
+  await page.keyboard.press('ControlOrMeta+Shift+n');
+  await files.waitForSnapshot(state => state.controls.some(c => c.key === 'FolderName' && c.focused));
+  await page.keyboard.insertText('草稿');
+  await waitForControl(files, 'FolderName', '草稿');
+  await page.keyboard.press('Enter');
+  await waitForControl(files, 'entry:/workspace/草稿');
+  await (await waitForControl(files, 'Search')).fill('SHARED-');
+  await files.waitForSnapshot(state => !state.controls.some(c => c.key === 'entry:/workspace/example.txt'));
+  await page.keyboard.press('ArrowDown');
+  await files.waitForSnapshot((state, path) => state.controls.some(c => c.key === path && c.checked),
+    `entry:/workspace/${filename}`);
+  await page.keyboard.press('Escape');
+  await waitForControl(files, 'entry:/workspace/example.txt');
   await (await waitForControl(files, 'Open')).click();
   const editor = notes;
   await editor.ready();
