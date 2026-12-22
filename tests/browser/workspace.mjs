@@ -19,6 +19,16 @@ const browser = await chromium.launch({headless: true,
 try {
   const context = await browser.newContext({locale: 'zh-CN', viewport: {width: 1280, height: 820}});
   await context.addInitScript(() => {
+    // Polling the client can miss the first visible frame.
+    window.Worker = class extends Worker {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', ({data}) => {
+          if (data.type !== 'snapshot') return;
+          window.firstEditorBounds ??= data.snapshot.controls.find(c => c.key === 'NoteText')?.bounds;
+        });
+      }
+    };
     window.systemClipboardWrites = [];
     Object.defineProperty(navigator, 'clipboard', {value: {
       writeText: async text => { window.systemClipboardWrites.push(text); },
@@ -104,6 +114,9 @@ try {
   const [left, top, right, bottom] = notesWindow.bounds;
   assert.ok(right - left > 600 && bottom - top > 440,
     'the Notes title and frame must fit outside the requested 600 × 440 content area');
+  await notesApp.settle();
+  assert.deepEqual(await page.evaluate(() => window.firstEditorBounds),
+    (await notesApp.byKey('NoteText').read()).bounds, 'the editor must not jump after the first frame');
   const sampleY = Math.floor(canvas.y + top + 96);
   async function assertWallpaperAt(x, y, reason) {
     const png = await page.screenshot({clip: {x, y, width: 1, height: 1}});
