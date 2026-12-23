@@ -11,12 +11,12 @@
 
 ## 下载并验证 CLI
 
-从 [GitHub 预发布](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.4)
+从 [GitHub 预发布](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5)
 下载与主机匹配的压缩包和同名 `.sha256` 文件。在下载目录运行
 `shasum -a 256 -c 文件名.tar.gz.sha256`，把文件名替换为实际名称。核对成功后解压。
 
-macOS 的 `bin/i2app` 现在使用独立的固定自签名证书，尚未经过 Apple 公证。
-可按[安全报告](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.4/docs/releases/1.0.0-alpha.4-security.md)
+macOS 的 `bin/i2app` 使用独立的固定自签名证书，尚未经过 Apple 公证。
+可按[安全报告](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/docs/releases/1.0.0-alpha.5-security.md)
 核对身份。浏览器和系统的安全提示仍然适用。签名校验失败时停止运行，并重新核对下载来源。
 在 `virtual-desktop` 目录运行 `./bin/i2app --version`，确保版本与项目使用的启动器一致。
 
@@ -93,7 +93,7 @@ wasm=target/wasm32-unknown-unknown/release
 
 ### 指定启动应用
 
-以下选项适用于当前源码构建的 CLI。下载版 alpha.4 尚未提供这两个选项。
+从 alpha.5 起，`run` 和 `export-site` 使用相同的启动规则。
 
 ```sh
 i2app run a.i2app b.i2app --no-open c.i2app --no-open d.i2app
@@ -188,7 +188,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.4", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.4", features = ["launcher"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.5", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.5", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
