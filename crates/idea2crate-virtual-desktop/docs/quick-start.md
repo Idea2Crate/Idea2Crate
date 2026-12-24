@@ -1,5 +1,7 @@
 # Idea2Crate Virtual Desktop 快速入门
 
+[打开在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [运行 CLI](#下载并验证-cli) · [指定启动应用](#指定启动应用) · [接入项目](#2-在自己的项目接入) · [发布静态站点](#导出到-github-pages)
+
 项目用 Cargo 编译出原始 `.wasm`，然后交给 `i2app pack`。
 `pack` 调用 PATH 上匹配版本的官方 `wasm-bindgen`，生成绑定并打包为一个 `.i2app` 文件。
 启动本地 Web 服务只需要 CLI 和这一个文件。
@@ -11,14 +13,20 @@
 
 ## 下载并验证 CLI
 
-从 [GitHub 预发布](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5)
-下载与主机匹配的压缩包和同名 `.sha256` 文件。在下载目录运行
-`shasum -a 256 -c 文件名.tar.gz.sha256`，把文件名替换为实际名称。核对成功后解压。
+从 [GitHub Releases](https://github.com/Idea2Crate/Idea2Crate/releases) 下载适合本机的归档和同名 `.sha256` 文件。使用现有项目时，选择与启动器和宏一致的版本。把 `ARCHIVE` 换成完整文件名，校验失败时停止。
 
-macOS 的 `bin/i2app` 使用独立的固定自签名证书，尚未经过 Apple 公证。
-可按[安全报告](https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/docs/releases/1.0.0-alpha.5-security.md)
-核对身份。浏览器和系统的安全提示仍然适用。签名校验失败时停止运行，并重新核对下载来源。
-在 `virtual-desktop` 目录运行 `./bin/i2app --version`，确保版本与项目使用的启动器一致。
+```sh
+shasum -a 256 -c ARCHIVE.sha256
+tar -xzf ARCHIVE
+cd virtual-desktop
+./bin/i2app --version
+./bin/i2app run --open notes -p 0 --no-system-clipboard
+```
+
+打开终端打印的网址。在记事本保存 `trip.txt`，再从文件管理器双击它。按 Ctrl+C 停止服务。
+下文的 `i2app` 指解压目录里的 `bin/i2app`，请保留旁边的 `apps/` 和配套的 `share/`。
+
+macOS 的 `bin/i2app` 使用固定自签名证书，未经 Apple 公证。按包内 `SECURITY.md` 或[同版本安全报告](https://github.com/Idea2Crate/Idea2Crate/tree/main/docs/releases)核对身份。签名校验失败时停止运行，重新核对来源。
 
 ## 安装应用到虚拟桌面
 
@@ -181,7 +189,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 
 ## 2. 在自己的项目接入
 
-依赖可以固定到发布标签。代码库里的标签和 GitHub Release 使用同一提交。
+把启动器锁定到下载的 CLI 版本。若版本不同，请从对应发布标签打开本指南，核对依赖示例里的 `version` 和 `tag`。
 
 ```toml
 [lib]

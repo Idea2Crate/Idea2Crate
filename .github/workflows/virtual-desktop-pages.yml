@@ -19,8 +19,8 @@ jobs:
           persist-credentials: false
       - name: 准备构建工具
         run: bash .github/scripts/install-desktop-tools.sh
-      - name: 导出首页与完整虚拟桌面
-        run: bash scripts/build-virtual-desktop.sh pages target/virtual-desktop-site
+      - name: 核对指南并导出首页与完整虚拟桌面
+        run: bash scripts/build-virtual-desktop.sh pages target/virtual-desktop-site/Idea2Crate
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '24'
@@ -34,12 +34,13 @@ jobs:
           python3 -m http.server 8765 --bind 127.0.0.1 --directory ../../target/virtual-desktop-site &
           server=$!
           trap 'kill "$server"; wait' EXIT
-          url=http://127.0.0.1:8765/examples/notes/
+          site=http://127.0.0.1:8765/Idea2Crate/
+          url=${site}examples/notes/
           curl -fsS --retry 5 --retry-connrefused -o /dev/null "$url"
-          node shared-files.mjs "$url"
+          node shared-files.mjs "$url" "$site"
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: target/virtual-desktop-site
+          path: target/virtual-desktop-site/Idea2Crate
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

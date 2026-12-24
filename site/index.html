@@ -1,45 +1,65 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="在浏览器里运行和验证 egui 应用，支持本地虚拟桌面、独立会话和可分享的交互示例。">
-<title>Idea2Crate Virtual Desktop</title>
-<link rel="stylesheet" href="./style.css">
-<header>
-  <nav class="container" aria-label="站点导航">
-    <a class="brand" href="./">Idea2Crate</a>
-    <a href="https://github.com/Idea2Crate/Idea2Crate">GitHub</a>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在浏览器里打开记事本和文件管理器，用同一套 egui 界面完成本地调试和静态演示。">
+  <title>Virtual Desktop · Idea2Crate</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <nav aria-label="站点导航">
+    <a class="brand" href="./">
+      <svg viewBox="0 0 32 32" width="28" height="28" fill="none" aria-hidden="true">
+        <path d="m16 2 13 7v14l-13 7-13-7V9Z" fill="currentColor"/>
+        <path d="m3 9 13 7 13-7M16 16v14M9.5 5.5l13 7" stroke="var(--paper)" stroke-width="2"/>
+      </svg>
+      Idea2Crate
+    </a>
+    <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md">快速入门</a>
+    <a href="$source/README.en.md" lang="en" hreflang="en">English</a>
+    <a href="https://github.com/Idea2Crate/Idea2Crate">GitHub ↗</a>
   </nav>
-</header>
-<main>
-  <section class="intro">
-    <div class="container">
-      <h1>Idea2Crate<br>Virtual Desktop</h1>
-      <p>在浏览器里运行 egui 应用。演示会自动打开记事本。写一段文字并保存，再从文件管理器打开文档。每个标签页都有独立的桌面。</p>
-      <div class="actions">
-        <a class="primary" href="./examples/notes/">打开虚拟桌面</a>
-        <a class="secondary" href="https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5">获取 1.0.0-alpha.5</a>
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow" lang="en">Rust / egui / WebAssembly</p>
+        <h1 lang="en">Virtual <br>Desktop</h1>
+        <p>在浏览器里运行 egui 应用。用记事本保存 <code>trip.txt</code>，再从文件管理器双击打开。</p>
+        <div class="actions">
+          <a class="primary" href="./examples/notes/">打开虚拟桌面 →</a>
+          <a href="https://github.com/Idea2Crate/Idea2Crate/releases">下载 CLI</a>
+        </div>
       </div>
-    </div>
-  </section>
-  <section class="container examples" aria-label="体验方式">
-    <article>
-      <h2>在线虚拟桌面</h2>
-      <p>从桌面或顶部 Dock 打开内置应用，也可以拖入可信的 .i2app 文件。刷新后，临时安装和文件改动都会清空。</p>
-      <a href="./examples/notes/">在线体验</a>
-    </article>
-    <article>
-      <h2>本地虚拟桌面</h2>
-      <p>解压后运行以下命令，打开终端打印的地址。这条命令会启动记事本，剪贴板只在本页共享。</p>
-      <pre><code>./bin/i2app run --open notes -p 0 --no-system-clipboard</code></pre>
-      <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/crates/idea2crate-virtual-desktop/docs/quick-start.md">阅读快速入门</a>
-    </article>
-  </section>
-</main>
-<footer class="container">
-  <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/README.en.md" lang="en" hreflang="en">English</a>
-  <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/docs/releases/1.0.0-alpha.5.md">发布说明</a>
-  <a href="https://github.com/Idea2Crate/Idea2Crate/blob/v1.0.0-alpha.5/docs/releases/1.0.0-alpha.5-security.md">安全报告</a>
-  <a href="./examples/notes/links/THIRD-PARTY-NOTICES.txt">第三方许可</a>
-</footer>
+      <figure>
+        <img src="./desktop.webp" alt="记事本和文件管理器显示同一份 trip.txt 骑行计划" width="2160" height="1260">
+        <figcaption>每个标签页都有独立的桌面。刷新后，文件改动和临时安装的应用都会清空。</figcaption>
+      </figure>
+    </section>
+    <section class="commands" aria-label="本机使用">
+      <article>
+        <h2>在本机运行</h2>
+        <p>下载并校验归档，进入解压后的 <code>virtual-desktop</code> 目录。运行命令，打开终端打印的网址。</p>
+        <pre><code>./bin/i2app run \
+  --open notes -p 0 \
+  --no-system-clipboard</code></pre>
+        <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md#指定启动应用">指定启动应用 →</a>
+      </article>
+      <article>
+        <h2>发布静态演示</h2>
+        <p>导出同一个桌面，保留记事本和页内剪贴板。将整个 <code>site</code> 目录部署到支持 HTTPS 的静态网站。</p>
+        <pre><code>./bin/i2app export-site \
+  --open notes -o site \
+  --no-system-clipboard</code></pre>
+        <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages">加入自己的应用 →</a>
+      </article>
+    </section>
+  </main>
+  <footer>
+    <span>演示版本 $version</span>
+    <a href="$source/docs/releases/$version.md">发布说明</a>
+    <a href="$source/docs/releases/$version-security.md">安全报告</a>
+    <a href="./examples/notes/links/THIRD-PARTY-NOTICES.txt">第三方许可</a>
+  </footer>
+</body>
 </html>

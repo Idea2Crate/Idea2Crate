@@ -9,7 +9,7 @@ const appIds = {
   tasks: 'org.idea2crate.task-manager'
 };
 
-const url = process.argv[2];
+const [url, site] = process.argv.slice(2);
 assert.ok(url, 'Provide the URL of the threaded desktop with --open notes');
 const browser = await chromium.launch({headless: true,
   ...(process.env.CHROMIUM_EXECUTABLE ? {executablePath: process.env.CHROMIUM_EXECUTABLE} : {})});
@@ -52,7 +52,23 @@ try {
   const page = await context.newPage();
   const requests = [];
   page.on('request', request => requests.push(request.url()));
-  await page.goto(url);
+  await page.goto(site ?? url);
+  if (site) {
+    await page.locator('main img').evaluate(image => image.decode());
+    const repo = 'https://github.com/Idea2Crate/Idea2Crate';
+    const links = await page.locator('a').evaluateAll(anchors => anchors.map(a => a.href));
+    assert.ok(links.includes(`${repo}/releases`), 'the download includes prereleases');
+    await page.getByRole('link', {name: /打开虚拟桌面/}).click();
+    await page.waitForURL(url);
+    const source = await page.locator(`#app-links a[href^="${repo}/tree/"]`).getAttribute('href');
+    const revision = source.split('/').at(-1);
+    assert.match(revision, /^[a-f0-9]{40}$/);
+    if (process.env.GITHUB_SHA) assert.equal(revision, process.env.GITHUB_SHA);
+    const version = await page.locator('#version').getAttribute('data-version');
+    const notes = `${repo}/blob/${revision}/docs/releases/${version}`;
+    assert.ok(links.includes(`${notes}.md`) && links.includes(`${notes}-security.md`),
+      'both reports match the running desktop, even before the tag exists');
+  }
   await page.locator(`canvas[data-app-id="${appIds.notes}"]`).waitFor();
   const startup = new VirtualDesktopPage(page, {canvas: '#canvas'});
   await startup.ready();
