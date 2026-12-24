@@ -1,18 +1,17 @@
 # Idea2Crate
 
-[简体中文](README.md) · [Open the desktop](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate/releases) · [Integration guide](crates/idea2crate-virtual-desktop/docs/quick-start.md)
+[简体中文](README.md) · [Desktop](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download CLI](https://github.com/Idea2Crate/Idea2Crate/releases) · [Quick start](crates/idea2crate-virtual-desktop/docs/quick-start.md)
 
 **Virtual Desktop lets egui apps share a desktop and files in the browser.** Develop locally with `i2app run` and publish the same desktop to a static site with `i2app export-site`.
 
-## Try Notes and Files
+| [Share a file](https://idea2crate.github.io/Idea2Crate/examples/notes/) | [Copy text from a pin](https://idea2crate.github.io/Snip2Pin/) |
+| :---: | :---: |
+| [![A cycling route saved in Notes with the same trip.txt selected in Files](site/desktop.webp)](site/desktop.webp) | [![Two lines selected in a Snip2Pin capture and pasted into a checklist in Notes](docs/images/snip2pin.webp)](docs/images/snip2pin.webp) |
 
-1. Open the desktop. Notes starts automatically. Type a few lines and use **Save as…** to save `trip.txt`.
-2. Open Files from the Dock and double-click `trip.txt` to open it in Notes.
-3. Open a second tab for a separate workspace. Reloading the original tab clears its edits and temporary installations.
+- Notes opens automatically. Type a few lines and use **Save as…** to save `trip.txt`. Open Files from the Dock and double-click the file to reopen it in Notes.
+- In the Snip2Pin demo, open Notes from the Dock and type two tasks. Capture both lines with Snip2Pin. Right-click the pin, choose **Other actions → Copy Text from Image**, then paste into Notes.
 
-[![The running desktop with a fictional cycling route saved in Notes and the same trip.txt selected in Files](site/desktop.webp)](https://idea2crate.github.io/Idea2Crate/examples/notes/)
-
-Try capturing text from Notes in the [Snip2Pin demo](https://idea2crate.github.io/Snip2Pin/) to see cross-app screenshots and text recognition.
+Click a heading to try the demo or an image to enlarge it. Both screenshots use fictional data. Each tab has its own desktop. Reloading clears file changes and temporary installations.
 
 ## Run locally
 

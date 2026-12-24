@@ -1,18 +1,17 @@
 # Idea2Crate
 
-[English](README.en.md) · [打开在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [下载 Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate/releases) · [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md)
+[English](README.en.md) · [在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [下载 CLI](https://github.com/Idea2Crate/Idea2Crate/releases) · [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md)
 
-**Virtual Desktop 让 egui 应用在浏览器里共享桌面和文件。** 用 `i2app run` 在本地调试，用 `i2app export-site` 把同一个桌面发布到静态网站。
+**Virtual Desktop 让 egui 应用在浏览器里共享桌面和文件。** 用 `i2app run` 本地调试，用 `i2app export-site` 导出静态站点。
 
-## 试试记事本和文件管理器
+| [共享文件](https://idea2crate.github.io/Idea2Crate/examples/notes/) | [截图识字](https://idea2crate.github.io/Snip2Pin/) |
+| :---: | :---: |
+| [![记事本已保存骑行路线，文件管理器选中了同一个 trip.txt](site/desktop.webp)](site/desktop.webp) | [![Snip2Pin 贴图中选中的两行文字已粘贴到记事本的出行清单](docs/images/snip2pin.webp)](docs/images/snip2pin.webp) |
 
-1. 打开在线桌面。记事本会自动启动，写一段文字，点「另存为」，保存为 `trip.txt`。
-2. 从顶部 Dock 打开文件管理器，双击 `trip.txt`，记事本会打开这份文件。
-3. 另开一个标签页，那里有独立的工作区。刷新原页面会清空文件改动和临时安装的应用。
+- 在自动打开的记事本里写几行字，点「另存为」保存为 `trip.txt`。从 Dock 打开文件管理器，双击文件即可在记事本重开。
+- 在 Snip2Pin 演示里从 Dock 打开记事本，写两行待办。用 Snip2Pin 框选两行，右键点贴图，选「其他操作」→「复制图中文字」，再粘贴回记事本。
 
-[![在线桌面实景，记事本已保存虚构的骑行路线，文件管理器选中了同一个 trip.txt](site/desktop.webp)](https://idea2crate.github.io/Idea2Crate/examples/notes/)
-
-也可以在 [Snip2Pin 的在线演示](https://idea2crate.github.io/Snip2Pin/)里打开记事本，试试跨应用截图和识字。
+点标题试用，点图放大。图中数据为虚构示例。每个标签页有独立的桌面，刷新会清空文件改动和临时安装的应用。
 
 ## 在本机运行
 
