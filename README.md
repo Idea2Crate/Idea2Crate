@@ -1,24 +1,42 @@
 # Idea2Crate
 
-[English](README.en.md) · [在线体验](https://idea2crate.github.io/Idea2Crate/) · [下载 Virtual Desktop 1.0.0-alpha.5](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5)
+[English](README.en.md) · [打开在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [下载 Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate/releases) · [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md)
 
-这里提供 Virtual Desktop、示例和可按需使用的开发技能。独立应用在各自的仓库维护，例如[截图置顶工具 Snip2Pin](https://github.com/Idea2Crate/Snip2Pin)。
+**Virtual Desktop 让 egui 应用在浏览器里共享桌面和文件。** 用 `i2app run` 在本地调试，用 `i2app export-site` 把同一个桌面发布到静态网站。
 
-## 在浏览器运行 egui 应用
+## 试试记事本和文件管理器
 
-打开[在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)，在记事本保存一份文档，再从文件管理器打开它。每个标签页都有独立的工作区，刷新会清空本次更改和临时安装的应用。
+1. 打开在线桌面。记事本会自动启动，写一段文字，点「另存为」，保存为 `trip.txt`。
+2. 从顶部 Dock 打开文件管理器，双击 `trip.txt`，记事本会打开这份文件。
+3. 另开一个标签页，那里有独立的工作区。刷新原页面会清空文件改动和临时安装的应用。
 
-要在本机运行，请下载适合 Apple 芯片 Mac 或 Linux x86-64 的归档和对应的 `.sha256`，按[发布说明](docs/releases/1.0.0-alpha.5.md)校验、解压。在 `virtual-desktop` 目录运行以下命令，再打开终端打印的网址。
+[![在线桌面实景，记事本已保存虚构的骑行路线，文件管理器选中了同一个 trip.txt](site/desktop.webp)](https://idea2crate.github.io/Idea2Crate/examples/notes/)
+
+也可以在 [Snip2Pin 的在线演示](https://idea2crate.github.io/Snip2Pin/)里打开记事本，试试跨应用截图和识字。
+
+## 在本机运行
+
+从发布页下载 Apple 芯片 Mac 或 Linux x86-64 的归档和同名 `.sha256` 文件。把 `ARCHIVE` 换成完整归档名。先校验，失败时停止。
 
 ```sh
+shasum -a 256 -c ARCHIVE.sha256
+tar -xzf ARCHIVE
+cd virtual-desktop
 ./bin/i2app run --open notes -p 0 --no-system-clipboard
 ```
 
-用 `./bin/i2app export-site --open notes --no-system-clipboard -o site` 可将同一桌面导出到静态站点。要加入自己的应用，见[导出到 GitHub Pages](crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages)。
+打开终端打印的本地网址。剪贴板只在页内共享。应用和桌面同源，只运行可信应用。macOS 版使用固定自签名证书，未经 Apple 公证。验签步骤和证书指纹见包内 `SECURITY.md` 或[对应版本的安全报告](docs/releases/)。
 
-`run` 和 `export-site` 可以[指定启动应用](crates/idea2crate-virtual-desktop/docs/quick-start.md#指定启动应用)。运行 `i2app run a.i2app b.i2app --no-open c.i2app --open notes` 时，前两个包和内置记事本会自动打开。`c.i2app` 留在桌面上，按需启动。
+## 指定启动应用
 
-桌面和应用共享同一来源，只运行可信的应用。macOS 版使用固定自签名证书，未经 Apple 公证。详见[安全报告](docs/releases/1.0.0-alpha.5-security.md)。
+`run` 和 `export-site` 默认打开每个普通参数指定的应用。每个 `--no-open` 只让紧随其后的一个包留在桌面，`--open` 用于内置应用。不指定应用时，桌面启动后没有打开的窗口。
+
+```sh
+./bin/i2app run a.i2app b.i2app --no-open c.i2app --no-open d.i2app
+./bin/i2app export-site --open notes --no-system-clipboard -o site
+```
+
+第一条命令打开 A 和 B，C 和 D 可按需启动。第二条导出带记事本的完整桌面。单个包默认导出为独立应用，加 `--desktop` 可保留桌面。用 HTTPS 或本机回环 HTTP 提供整个目录。详见[导出到 GitHub Pages](crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages)。
 
 | 想做什么 | 从这里开始 |
 | --- | --- |

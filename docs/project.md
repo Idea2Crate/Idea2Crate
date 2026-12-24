@@ -62,9 +62,13 @@ node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unkn
 
 将线程版内置应用放入 CLI 旁的 `apps/`，在 `i2app run --open notes` 或导出的记事本演示站上用 `node tests/browser/shared-files.mjs URL` 验证按需启动、文件搜索、跨应用打开文件、独立窗口、纵向调整、标签隔离、刷新和无 HTTP 写入。
 
+验证完整站点时再传入首页网址，例如 `node tests/browser/shared-files.mjs http://127.0.0.1:8765/Idea2Crate/examples/notes/ http://127.0.0.1:8765/Idea2Crate/`。测试从首页打开桌面，按实际版本和源码提交核对发布说明与安全报告。
+
 ## Virtual Desktop 发布
 
-1. 同一 PR 核对启动器、宏、锁文件、[快速入门](../crates/idea2crate-virtual-desktop/docs/quick-start.md)、站点下载链接和发布说明。更新[Wiki 首页模板](wiki/Home.md)并在发布时同步链接。[归档工作流](../.github/workflows/virtual-desktop-archives.yml)在无发布凭据的情况下检查两个包、应用、许可、标准库和 CLI 版本。PR 和本地 macOS 包使用临时签名。
+1. 版本 PR 同步启动器、宏、锁文件和[快速入门](../crates/idea2crate-virtual-desktop/docs/quick-start.md)中的 SDK 依赖。手写 `docs/releases/VERSION.md` 和 `VERSION-security.md`，使用发布标签链接到英文指南和对应安全报告。
+   每版都按[中文指南](../README.md)和[英文指南](../README.en.md)试用演示、本机运行和导出命令，核对[Wiki 首页模板](wiki/Home.md)。用法变化时同步更新相关文档和配图，纯版本更新无需重写指南。在验收评论里说明核对结果。能用静态图说明的场景只用静态图，需要展示操作顺序时可附短动图，保留文字说明。
+   [文档检查](../scripts/desktop-docs.py)随 Pages 和归档构建执行。首页下载指向已公开版本列表，说明和源码指向构建提交，避免新标签创建前断链。[归档工作流](../.github/workflows/virtual-desktop-archives.yml)在无发布凭据的情况下检查两个包、应用、许可、标准库和 CLI 版本。PR 和本地 macOS 包使用临时签名。
 2. 获得发版授权后，在已审查的 `main` 上手动运行归档工作流。核对任务的完整提交后，由指定审核人批准仅限 `main` 的 `release` 环境。只有签名步骤可读加密 PKCS#12 和口令，分别存于 `MACOS_SELF_SIGNED_P12_BASE64` 和 `MACOS_SELF_SIGNED_P12_PASSWORD`。缺失或身份不符时停止。轮换证书必须评审指纹变更并写入发版说明。
 3. 只取本次成功运行的 `i2app-linux-x64` 和 `i2app-macos-arm64`。逐包核对 SHA-256，在对应平台解压并运行 `bin/i2app --version`。macOS 另执行 `bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`。
 4. 用同一提交发布两个归档和两份校验文件。重新下载并核对公开文件、在线桌面的五个内置应用、记事本交互、发布与安全链接。禁止替换已公开文件。

@@ -1,8 +1,18 @@
 # Idea2Crate
 
-[简体中文](README.md) · [Open the desktop](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download Virtual Desktop 1.0.0-alpha.5](https://github.com/Idea2Crate/Idea2Crate/releases/tag/v1.0.0-alpha.5)
+[简体中文](README.md) · [Open the desktop](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [Download Virtual Desktop](https://github.com/Idea2Crate/Idea2Crate/releases) · [Integration guide](crates/idea2crate-virtual-desktop/docs/quick-start.md)
 
-Virtual Desktop runs egui apps in a browser. The demo opens Notes. Save a document, then reopen it from Files. Each tab has a separate workspace. Reloading clears edits and temporary app installations. [Snip2Pin](https://github.com/Idea2Crate/Snip2Pin) has its own [browser demo](https://idea2crate.github.io/Snip2Pin/).
+**Virtual Desktop lets egui apps share a desktop and files in the browser.** Develop locally with `i2app run` and publish the same desktop to a static site with `i2app export-site`.
+
+## Try Notes and Files
+
+1. Open the desktop. Notes starts automatically. Type a few lines and use **Save as…** to save `trip.txt`.
+2. Open Files from the Dock and double-click `trip.txt` to open it in Notes.
+3. Open a second tab for a separate workspace. Reloading the original tab clears its edits and temporary installations.
+
+[![The running desktop with a fictional cycling route saved in Notes and the same trip.txt selected in Files](site/desktop.webp)](https://idea2crate.github.io/Idea2Crate/examples/notes/)
+
+Try capturing text from Notes in the [Snip2Pin demo](https://idea2crate.github.io/Snip2Pin/) to see cross-app screenshots and text recognition.
 
 ## Run locally
 
@@ -15,11 +25,11 @@ cd virtual-desktop
 ./bin/i2app run --open notes -p 0 --no-system-clipboard
 ```
 
-Open the printed loopback address. Only run trusted apps. They share an origin with the desktop. The Apple Silicon CLI uses a dedicated self-signed certificate and has no Apple notarization. See the [security report](docs/releases/1.0.0-alpha.5-security.md) for its fingerprint.
+Open the printed loopback address. The clipboard stays inside the page. Only run trusted apps because they share an origin with the desktop. The Apple Silicon CLI is self-signed and has no Apple notarization. Check its signature and fingerprint against the bundled `SECURITY.md` or the [security report for your release](docs/releases/).
 
 ## Bring an egui app
 
-Use the launcher, macro and CLI from the same release. Start with the [Notes example](examples/notes/) and the [integration guide](crates/idea2crate-virtual-desktop/docs/quick-start.md). Reuse the native eframe app factory and keep OS services in platform adapters. The release includes the Rust 1.99.0 WebAssembly standard libraries. Raw WASM packaging needs `wasm-bindgen` 0.2.130.
+Use the launcher, macro and CLI from the same release. Follow the [Notes example](examples/notes/) to reuse the native eframe app factory and keep OS services in platform adapters. Match the Rust WebAssembly standard libraries in the archive and the `wasm-bindgen` version in your lockfile.
 
 Use `i2app run` for development and `i2app pack` to create a bundle. Run `i2app export-site --open notes --no-system-clipboard -o site` to publish the full desktop. To include an app, use `i2app export-site --desktop app.i2app --no-system-clipboard -o site`. A single input without desktop options opens as a standalone page. Serve the output directory over HTTPS or loopback HTTP.
 
