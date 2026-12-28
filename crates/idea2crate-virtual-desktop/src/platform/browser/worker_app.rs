@@ -1,5 +1,6 @@
 //! Run an eframe App on the desktop's OffscreenCanvas.
 use super::{host, launcher::DesktopApp, worker_glyphs};
+use crate::Snapshot;
 use eframe::{App as _, Frame, egui, egui_glow, glow};
 use std::sync::Arc;
 use wasm_bindgen::{JsCast, prelude::*};
@@ -19,6 +20,15 @@ pub struct WorkerApp {
     app: DesktopApp,
     frame: Frame,
     input: egui::RawInput,
+}
+
+#[derive(serde::Serialize)]
+struct FrameOutput<'a> {
+    layers: Vec<host::DesktopLayer>,
+    links: Vec<String>,
+    snapshot: &'a Snapshot,
+    cursor: String,
+    ime: Option<[f32; 4]>,
 }
 
 impl WorkerApp {
@@ -52,8 +62,8 @@ impl WorkerApp {
         let mut creation = eframe::CreationContext::_new_kittest(context.clone());
         creation.gl = Some(gl);
         let app = DesktopApp::new(&creation, factory, title, |desktop| {
-            desktop.set_hosted();
-            let mut state = desktop.session().0.lock();
+            let mut state = desktop.0.lock();
+            state.surface.hosted = true;
             state.snapshot.generation = generation;
             state.snapshot.reset_supported = !observe_only;
         })
@@ -70,6 +80,22 @@ impl WorkerApp {
             frame: Frame::_new_kittest(),
             input,
         })
+    }
+
+    fn modifiers(&mut self, bits: u8) -> egui::Modifiers {
+        let ctrl = bits & 1 != 0;
+        let mac_cmd = bits & 2 != 0;
+        let modifiers = egui::Modifiers {
+            ctrl,
+            mac_cmd,
+            command: ctrl || mac_cmd,
+            shift: bits & 4 != 0,
+            alt: bits & 8 != 0,
+        };
+        self.input
+            .events
+            .push(egui::Event::ModifiersChanged(modifiers));
+        modifiers
     }
 }
 
@@ -95,10 +121,7 @@ impl WorkerApp {
 
     pub fn pointer(&mut self, kind: &str, x: f32, y: f32, button: i16, modifiers: u8) {
         let pos = egui::pos2(x, y) / self.context.zoom_factor();
-        let modifiers = modifier_keys(modifiers);
-        self.input
-            .events
-            .push(egui::Event::ModifiersChanged(modifiers));
+        let modifiers = self.modifiers(modifiers);
         let event = match kind {
             "move" => egui::Event::PointerMoved(pos),
             "leave" => egui::Event::PointerGone,
@@ -130,10 +153,7 @@ impl WorkerApp {
         modifiers: u8,
         code: Option<String>,
     ) {
-        let modifiers = modifier_keys(modifiers);
-        self.input
-            .events
-            .push(egui::Event::ModifiersChanged(modifiers));
+        let modifiers = self.modifiers(modifiers);
         // Older hosts send only the logical key. Match eframe's web fallback when available.
         let physical_key = code.as_deref().and_then(egui::Key::from_name);
         if let Some(key) = egui::Key::from_name(name).or(physical_key) {
@@ -174,6 +194,7 @@ impl WorkerApp {
     }
 
     pub fn wheel(&mut self, x: f32, y: f32, mode: u8, modifiers: u8) {
+        let modifiers = self.modifiers(modifiers);
         self.input.events.push(egui::Event::MouseWheel {
             unit: match mode {
                 1 => egui::MouseWheelUnit::Line,
@@ -181,7 +202,7 @@ impl WorkerApp {
                 _ => egui::MouseWheelUnit::Point,
             },
             delta: egui::vec2(x, y),
-            modifiers: modifier_keys(modifiers),
+            modifiers,
             phase: egui::TouchPhase::Move,
             source: egui::MouseWheelSource::Unknown,
         });
@@ -202,10 +223,10 @@ impl WorkerApp {
     }
 
     pub fn frame(&mut self, seconds: f64) -> Result<JsValue, JsValue> {
-        let context = self.context.clone();
+        let context = &self.context;
         self.input.time = Some(seconds);
         let mut input = self.input.take();
-        self.app.raw_input_hook(&context, &mut input);
+        self.app.raw_input_hook(context, &mut input);
         let mut output = context.run_ui(input, |ui| {
             self.app.logic(ui.ctx(), &mut self.frame);
             self.app.ui(ui, &mut self.frame);
@@ -240,27 +261,21 @@ impl WorkerApp {
                 egui::OutputCommand::OpenUrl(link) => Some(link.url),
                 _ => None,
             })
-            .collect::<Vec<_>>();
-        let layers = self.app.desktop.composition_layers(&context);
-        let result = serde_json::json!({
-            "layers": layers,
-            "links": links,
-            "snapshot": self.app.desktop.session().snapshot(),
-            "cursor": format!("{:?}", output.platform_output.cursor_icon),
-            "ime": output.platform_output.ime.map(|ime| crate::observe::rect_array(ime.cursor_rect * context.zoom_factor())),
-        });
-        js_sys::JSON::parse(&result.to_string())
-    }
-}
-
-fn modifier_keys(bits: u8) -> egui::Modifiers {
-    let ctrl = bits & 1 != 0;
-    let mac_cmd = bits & 2 != 0;
-    egui::Modifiers {
-        ctrl,
-        mac_cmd,
-        command: ctrl || mac_cmd,
-        shift: bits & 4 != 0,
-        alt: bits & 8 != 0,
+            .collect();
+        let ime = output
+            .platform_output
+            .ime
+            .map(|ime| crate::observe::rect_array(ime.cursor_rect * context.zoom_factor()));
+        let layers = self.app.desktop.composition_layers(context);
+        // Serialize the session in place. Release the lock before entering JavaScript.
+        let report = serde_json::to_string(&FrameOutput {
+            layers,
+            links,
+            snapshot: &self.app.desktop.0.lock().snapshot,
+            cursor: format!("{:?}", output.platform_output.cursor_icon),
+            ime,
+        })
+        .map_err(|error| error.to_string())?;
+        js_sys::JSON::parse(&report)
     }
 }

@@ -149,6 +149,8 @@ impl Viewports {
                 .events
                 .extend(std::mem::take(&mut sandbox.0.lock().clipboard_events));
         }
+        // Send the first state to newly opened windows, then only changes in this batch.
+        let mut modifiers = None;
         for event in std::mem::take(&mut input.events) {
             let target = match &event {
                 Event::PointerMoved(pos) => {
@@ -192,12 +194,17 @@ impl Viewports {
                 | Event::MouseWheel { .. }
                 | Event::Zoom(_)
                 | Event::Rotate(_) => self.pointer_target(ctx, false),
-                Event::ModifiersChanged(modifiers) => {
-                    for id in self.windows.keys() {
-                        self.events
-                            .entry(*id)
-                            .or_default()
-                            .push(Event::ModifiersChanged(*modifiers));
+                Event::ModifiersChanged(keys) if modifiers == Some(*keys) => continue,
+                Event::WindowFocused(false) | Event::ModifiersChanged(_) => {
+                    if let Event::ModifiersChanged(keys) = event {
+                        modifiers = Some(keys);
+                    } else {
+                        // egui also needs the blur event if key-up goes to another app.
+                        modifiers = None;
+                        self.keys.clear();
+                    }
+                    for &id in self.windows.keys() {
+                        self.events.entry(id).or_default().push(event.clone());
                     }
                     None
                 }
@@ -490,11 +497,8 @@ impl Window {
             host.lock().drawing_child = true;
             let mut tooltip = None;
             let output = ctx.run_ui(input, |ui| {
-                if !focused && ui.ctx().input(|input| input.pointer.any_down()) {
-                    ui.ctx()
-                        .input_mut(|input| input.pointer = Default::default());
-                    ui.ctx().stop_dragging();
-                    egui::DragAndDrop::clear_payload(ui.ctx());
+                if !focused {
+                    crate::observe::cancel_gesture(ui.ctx());
                 }
                 callback(ui);
                 // A discarded layout pass must not publish a stale hint.

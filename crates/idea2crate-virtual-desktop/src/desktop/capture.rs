@@ -5,7 +5,7 @@ use std::{
 
 use egui::{ColorImage, Context, Rect};
 
-use super::Desktop;
+use crate::BrowserSession;
 
 const READBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -42,13 +42,13 @@ pub fn request_capture(ctx: &Context) -> Result<CaptureRequest, CaptureError> {
     let (sender, result) = mpsc::sync_channel(1);
     Ok(CaptureRequest {
         result,
-        canvas_deadline: crate::platform::capture(ctx, Desktop::attached(ctx), sender),
+        canvas_deadline: crate::platform::capture(ctx, BrowserSession::attached(ctx), sender),
     })
 }
 
 pub(crate) fn capture_canvas(
     ctx: &Context,
-    desktop: Option<Desktop>,
+    desktop: Option<BrowserSession>,
     sender: mpsc::SyncSender<CapturedDesktop>,
 ) -> Option<f64> {
     let ctx_for_callback = ctx.clone();
@@ -83,12 +83,11 @@ impl CaptureRequest {
             }
         };
         let limit = ctx.input(|input| input.max_texture_side);
-        let [width, height] = [capture.pixels.width(), capture.pixels.height()];
-        if let Err(error) = validate_size([width, height], limit) {
+        if let Err(error) = validate_size(capture.pixels.resolution(), limit) {
             return Some(Err(error));
         }
         // A failed WebGL read can return a zero-filled buffer.
-        if (0..height).all(|y| (0..width).all(|x| capture.pixels[(x, y)].a() == 0)) {
+        if capture.pixels.pixels().iter().all(|pixel| pixel.a() == 0) {
             return Some(Err(CaptureError::Empty));
         }
         Some(Ok(capture))

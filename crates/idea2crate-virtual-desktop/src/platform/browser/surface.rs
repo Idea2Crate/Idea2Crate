@@ -1,8 +1,5 @@
 //! Window decoration and composition for the browser launcher.
-use crate::{
-    BrowserSession, Clipboard,
-    desktop::{CapturedDesktop, Desktop},
-};
+use crate::{BrowserSession, Clipboard, desktop::CapturedDesktop};
 use egui::{Context, LayerId, Rect, Ui, emath::GuiRounding as _};
 use std::sync::mpsc::SyncSender;
 
@@ -26,10 +23,10 @@ pub(crate) fn write_clipboard(session: &BrowserSession, clipboard: Option<Clipbo
 
 pub(crate) fn capture(
     ctx: &Context,
-    desktop: Option<Desktop>,
+    desktop: Option<BrowserSession>,
     sender: SyncSender<CapturedDesktop>,
 ) -> Option<f64> {
-    if desktop.as_ref().is_some_and(Desktop::is_hosted) {
+    if desktop.as_ref().is_some_and(|s| s.0.lock().surface.hosted) {
         // The workspace times permission and frame collection separately.
         crate::web::capture_workspace(ctx, sender);
         return None;
@@ -69,37 +66,18 @@ pub(crate) fn window_frame(ctx: &Context) -> egui::Frame {
         .shadow(egui::Shadow::NONE)
 }
 
-impl Desktop {
-    pub(crate) fn install(ctx: &Context) -> Self {
-        Self {
-            sandbox: BrowserSession::install(ctx),
-        }
-    }
-
-    pub(crate) fn session(&self) -> &BrowserSession {
-        &self.sandbox
-    }
-
+impl BrowserSession {
     fn main_window() -> LayerId {
         LayerId::new(egui::Order::Middle, egui::Id::unique("sandbox-main-window"))
     }
 
-    pub(crate) fn set_hosted(&self) {
-        self.sandbox.0.lock().surface.hosted = true;
-    }
-
-    pub(crate) fn is_hosted(&self) -> bool {
-        self.sandbox.0.lock().surface.hosted
-    }
-
     pub(crate) fn show_main_window(&self, ctx: &Context) {
-        self.sandbox.0.lock().surface.main_window_hidden = false;
+        self.0.lock().surface.main_window_hidden = false;
         super::viewports::focus_from_desktop(ctx, Self::main_window());
     }
 
     pub(crate) fn activate_window(&self, ctx: &Context, id: u64) {
         let layer = self
-            .sandbox
             .0
             .lock()
             .snapshot
@@ -121,7 +99,7 @@ impl Desktop {
     ) {
         let id = Self::main_window().id;
         let (hosted, mut open) = {
-            let state = self.sandbox.0.lock();
+            let state = self.0.lock();
             (state.surface.hosted, !state.surface.main_window_hidden)
         };
         let available = ui.max_rect();
@@ -156,7 +134,7 @@ impl Desktop {
             window = window.open(&mut open);
         }
         let shown = window.show(ui.ctx(), |ui| show_app(ui));
-        self.sandbox.0.lock().surface.main_window_hidden = !open;
+        self.0.lock().surface.main_window_hidden = !open;
         if let Some(window) = shown {
             ui.ctx().accesskit_node_builder(window.response.id, |node| {
                 set_window_bounds(node, window.response.rect);

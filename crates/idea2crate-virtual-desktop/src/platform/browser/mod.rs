@@ -66,8 +66,8 @@ impl AgentBridge {
         let document = available_document()?;
         let observed = sandbox.clone();
         let snapshot = Closure::wrap(Box::new(move || {
-            serde_json::to_string(&observed.snapshot())
-                .ok()
+            let json = serde_json::to_string(&observed.0.lock().snapshot);
+            json.ok()
                 .and_then(|json| js_sys::JSON::parse(&json).ok())
                 .unwrap_or(JsValue::NULL)
         }) as Box<dyn Fn() -> JsValue>);
