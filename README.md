@@ -39,6 +39,7 @@ cd virtual-desktop
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
+| 查找各版 CLI 配套的 Rust 编译器 | [标准库兼容性表](https://idea2crate.github.io/Idea2Crate/#rust) · 源码版可运行 `i2app sysroot list` |
 | 将现有 egui 应用编译为 WASM，打包或发布演示 | [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md) |
 | 复用原生和网页端的界面、文件操作和多窗口 | [记事本源码](examples/notes/) · [系统设置](apps/system-settings/) |
 | 在隔离页面中查找控件、输入和验证结果 | [浏览器测试接口](crates/idea2crate-virtual-desktop/) |

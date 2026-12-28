@@ -17,6 +17,7 @@
       Idea2Crate
     </a>
     <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md">快速入门</a>
+    <a href="#rust">Rust 版本</a>
     <a href="$source/README.en.md" lang="en" hreflang="en">English</a>
     <a href="https://github.com/Idea2Crate/Idea2Crate">GitHub ↗</a>
   </nav>
@@ -53,6 +54,21 @@
   --no-system-clipboard</code></pre>
         <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages">加入自己的应用 →</a>
       </article>
+    </section>
+    <section id="rust" aria-labelledby="rust-title">
+      <div>
+        <h2 id="rust-title">选择配套的 Rust 版本</h2>
+        <p>运行现成应用无需安装 Rust。用标准库编译 Wasm 时，请按下载的 CLI 版本选择编译器。线程版和单线程版使用相同的 Rust。</p>
+        <p>从当前源码构建时，运行 <code>i2app sysroot list</code> 可核对本机编译器和随包提供的标准库。旧版 CLI 请查表。</p>
+        <a href="$source/crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件">配置 Cargo →</a>
+      </div>
+      <table aria-labelledby="rust-title">
+        <thead><tr><th scope="col">Virtual Desktop</th><th scope="col">Rust</th></tr></thead>
+        <tbody>
+          <tr><th scope="row"><a href="$source/rust-toolchain.toml">当前源码</a></th><td>$rust</td></tr>
+          $releases
+        </tbody>
+      </table>
     </section>
   </main>
   <footer>

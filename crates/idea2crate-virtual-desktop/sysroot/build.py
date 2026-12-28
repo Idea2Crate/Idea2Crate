@@ -1,4 +1,4 @@
-"""Build the i2app sysroot from the official rust-src 1.99.0 distribution."""
+"""Build the i2app sysroot from the matching official rust-src distribution."""
 
 import argparse
 import hashlib
@@ -10,8 +10,7 @@ import tempfile
 from pathlib import Path
 
 TARGET = "wasm32-unknown-unknown"
-RUST_VERSION = "1.99.0"
-RUST_COMMIT = "b940084d7eb6a299eb4bfeb8e34901bc051e7ac4"
+RUST_COMMIT = "4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25"
 BROWSER_SYSROOT = Path(__file__).resolve().parents[1] / "src/platform/browser/sysroot"
 SOURCE = BROWSER_SYSROOT / "virtual_fs.rs"
 THREADS = BROWSER_SYSROOT / "virtual_thread.rs"
@@ -27,11 +26,14 @@ def replace_once(path, before, after):
 
 
 def build(source, destination, threads):
-    version = subprocess.check_output(["rustc", "-vV"], text=True)
-    if f"commit-hash: {RUST_COMMIT}\n" not in version:
-        raise ValueError(f"use the official Rust {RUST_VERSION} toolchain")
     if (source / "git-commit-hash").read_text().strip() != RUST_COMMIT:
-        raise ValueError(f"use the official rust-src {RUST_VERSION} distribution")
+        raise ValueError(f"use the official rust-src distribution for {RUST_COMMIT}")
+    release = (source / "version").read_text().partition(" ")[0].strip()
+    version = subprocess.check_output(["rustc", "-vV"], text=True)
+    if not {f"commit-hash: {RUST_COMMIT}", f"release: {release}"}.issubset(
+        version.splitlines()
+    ):
+        raise ValueError(f"use the official Rust {release} toolchain")
     dest = destination / (f"{RUST_COMMIT}-threads" if threads else RUST_COMMIT)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists():
@@ -134,6 +136,7 @@ def build(source, destination, threads):
             shutil.copyfile(source / name, kit / name)
         revision = hashlib.sha256(stdlib.read_bytes()).hexdigest()
         metadata = {
+            "rust_version": release,
             "rustc_commit": RUST_COMMIT,
             "filesystem_abi": 2 if threads else 1,
             "revision": revision,

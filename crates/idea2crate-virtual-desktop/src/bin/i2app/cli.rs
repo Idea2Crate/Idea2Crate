@@ -40,6 +40,20 @@ pub enum Command {
 
     /// Print the Cargo config path for a matching Virtual Desktop Rust standard library
     CargoConfig(CargoConfigOptions),
+
+    /// Inspect the Virtual Desktop Rust standard libraries
+    #[command(subcommand)]
+    Sysroot(SysrootCommand),
+}
+
+#[derive(Subcommand)]
+pub enum SysrootCommand {
+    /// List bundled Wasm standard libraries and the active Rust compiler
+    List {
+        /// Print machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Args)]

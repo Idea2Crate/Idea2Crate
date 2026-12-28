@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 2 || ( "$1" != archive && "$1" != pages ) ]]; then
-    printf 'Usage: bash scripts/build-virtual-desktop.sh {archive|pages} OUTPUT_DIRECTORY\n' >&2
+if [[ $# -ne 2 || ( "$1" != archive && "$1" != pages && "$1" != sysroot ) ]]; then
+    printf 'Usage: bash scripts/build-virtual-desktop.sh {archive|pages|sysroot} OUTPUT_DIRECTORY\n' >&2
     exit 2
 fi
 mode=$1
@@ -16,8 +16,8 @@ cd "$(dirname "$0")/.."
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-rust_version=1.99.0
-rust_source_sha256=3f1f9b7ed48f4596fc87889b7b3c61747336a55c9c22db1ab0c697e0aadb77aa
+rust_version="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+rust_source_sha256=3b07a7dead424a5f21ed8a09e5b6547180db934f1236b89ad3cd72a2df677256
 rust_source="rust-src-$rust_version"
 curl --fail --silent --show-error --location \
     "https://static.rust-lang.org/dist/$rust_source.tar.xz" -o "$scratch/$rust_source.tar.xz"
@@ -25,6 +25,20 @@ curl --fail --silent --show-error --location \
 tar -xf "$scratch/$rust_source.tar.xz" -C "$scratch"
 
 prefix="$scratch/virtual-desktop"
+library="$scratch/$rust_source/rust-src/lib/rustlib/src/rust/library"
+RUSTC_BOOTSTRAP=1 rustup run "$rust_version" cargo fetch --locked \
+    --target wasm32-unknown-unknown --manifest-path "$library/Cargo.toml"
+sysroots="$prefix/share/i2app/sysroots"
+builder=(rustup run "$rust_version" python3 crates/idea2crate-virtual-desktop/sysroot/build.py "$scratch/$rust_source")
+if [[ "$mode" == sysroot ]]; then
+    "${builder[@]}" "$output"
+    exit 0
+fi
+"${builder[@]}" "$sysroots"
+if [[ "$mode" == archive ]]; then
+    "${builder[@]}" "$sysroots" --single-threaded
+fi
+
 mkdir -p "$prefix/bin/apps"
 cli="$prefix/bin/i2app"
 # Preserve the WASM sysroot flags and keep checkout and Cargo paths out of public binaries.
@@ -44,15 +58,6 @@ if [[ "$(uname -s)" == Darwin ]]; then
     codesign --verify --strict "$cli"
 fi
 
-library="$scratch/$rust_source/rust-src/lib/rustlib/src/rust/library"
-RUSTC_BOOTSTRAP=1 rustup run "$rust_version" cargo fetch --locked \
-    --target wasm32-unknown-unknown --manifest-path "$library/Cargo.toml"
-sysroots="$prefix/share/i2app/sysroots"
-builder=crates/idea2crate-virtual-desktop/sysroot/build.py
-rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots"
-if [[ "$mode" == archive ]]; then
-    rustup run "$rust_version" python3 "$builder" "$scratch/$rust_source" "$sysroots" --single-threaded
-fi
 "${build[@]}" --target wasm32-unknown-unknown \
     --config "$("$cli" cargo-config)" \
     -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools
@@ -100,5 +105,9 @@ if [[ "$mode" == pages ]]; then
     exit 0
 fi
 cp LICENSE "$prefix/"
-python3 scripts/desktop-docs.py "$version" "$prefix"
+docs=(python3 scripts/desktop-docs.py "$version" "$prefix")
+if [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_REF:-}" == refs/heads/main ]]; then
+    docs+=(--release)
+fi
+"${docs[@]}"
 bash scripts/virtual-desktop-archive.sh pack "$scratch" "$output" "$host"

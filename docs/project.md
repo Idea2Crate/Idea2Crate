@@ -66,6 +66,8 @@ node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unkn
 
 ## Virtual Desktop 发布
 
+更新 [Rust 工具链](../rust-toolchain.toml)时，同步核对[构建脚本](../scripts/build-virtual-desktop.sh)的官方 `rust-src` SHA-256 和[标准库构建器](../crates/idea2crate-virtual-desktop/sysroot/build.py)的编译器提交号。源码版与已发布版本可使用不同编译器。每份发布说明用 `Rust X.Y.Z` 标出随包标准库的版本。Pages 和归档中的 `COMPATIBILITY.md` 据此自动生成兼容性表，旧版说明保留原值。正式签名前还会比对本版说明和实际构建。
+
 1. 版本 PR 同步启动器、宏、锁文件和[快速入门](../crates/idea2crate-virtual-desktop/docs/quick-start.md)中的 SDK 依赖。手写 `docs/releases/VERSION.md` 和 `VERSION-security.md`，使用发布标签链接到英文指南和对应安全报告。
    每版都按[中文指南](../README.md)和[英文指南](../README.en.md)试用演示、本机运行和导出命令，核对[Wiki 首页模板](wiki/Home.md)。用法变化时同步更新相关文档和配图，纯版本更新无需重写指南。在验收评论里说明核对结果。能用静态图说明的场景只用静态图，需要展示操作顺序时可附短动图，保留文字说明。
    [文档检查](../scripts/desktop-docs.py)随 Pages 和归档构建执行。首页下载指向已公开版本列表，说明和源码指向构建提交，避免新标签创建前断链。[归档工作流](../.github/workflows/virtual-desktop-archives.yml)在无发布凭据的情况下检查两个包、应用、许可、标准库和 CLI 版本。PR 和本地 macOS 包使用临时签名。

@@ -6,7 +6,7 @@
 `pack` 调用 PATH 上匹配版本的官方 `wasm-bindgen`，生成绑定并打包为一个 `.i2app` 文件。
 启动本地 Web 服务只需要 CLI 和这一个文件。
 
-使用 Rust 1.95 或更新版本，配合 egui/eframe 0.37。
+SDK 最低支持 Rust 1.95，配合 egui/eframe 0.37。使用随包的 Wasm 标准库编译时，还需按[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)选择精确的 Rust 版本。运行已打包的应用无需安装 Rust。
 标准启动器使用 eframe 的默认 `WebOptions`。保留 eframe 默认特性的应用在支持 WebGPU 的浏览器中使用 WGPU。
 网页应用沿用 egui 的默认字体。缺失字形由浏览器用系统字体绘制，虚拟桌面的应用 Worker 也使用相同的回退方式。
 项目负责让共享 UI 可编译到 WASM，并适配截图、文件系统、全局快捷键等原生能力。
@@ -377,18 +377,28 @@ cargo build --release --target wasm32-unknown-unknown --config "$(i2app cargo-co
 i2app run app.wasm -m ./draft.txt:notes/draft.txt
 ```
 
-当前配套标准库使用 Rust 1.99.0。默认使用带 Web Worker 线程支持的版本，解压到 `i2app`
-安装前缀的 `share/i2app/sysroots/<commit-hash>-threads/`。本地构建的 CLI 位于
-`target/release/i2app`，对应前缀是 `target/`。试用单独解压的目录时，可以
-给 `cargo-config` 加 `--sysroot DIRECTORY`。项目提供自己的 Rustc 时，同一次构建
-应使用同一个 `RUSTC`。Cargo 的全局 `RUSTFLAGS` 或 `CARGO_ENCODED_RUSTFLAGS` 会
-覆盖目标配置，有构建参数时可放进 Cargo 的目标 `rustflags`。
+#### 核对编译器和标准库
 
-用官方 `rust-src-1.99.0` 源码归档构建配套标准库时，在仓库根目录运行：
+从当前源码构建的 CLI 支持离线查询。早期发行版没有这条命令，请在[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)里查下载包的版本。即使 CLI 版本号相同，源码构建也可能已切换工具链。
 
 ```sh
-rustup run 1.99.0 python3 crates/idea2crate-virtual-desktop/sysroot/build.py \
-  /path/to/extracted/rust-src-1.99.0 target/share/i2app/sysroots
+i2app sysroot list
+i2app sysroot list --json
+```
+
+查询列出当前 `rustc` 和安装目录内可用的线程版、单线程版。没有编译器时仍可查询，JSON 中的 `rustc` 为 `null`。只有完整提交号相同的条目才标为匹配。命令不会下载标准库或切换工具链。
+
+遇到不匹配时，在同一终端将 `RUSTUP_TOOLCHAIN` 设为表中对应的已安装版本，再运行上面的构建命令。只给 `cargo` 加 `+版本` 会漏掉先执行的 `i2app cargo-config`。自带编译器的项目应为两条命令设置同一个 `RUSTC`。全局 `RUSTFLAGS` 或 `CARGO_ENCODED_RUSTFLAGS` 会覆盖目标配置，请改用 Cargo 的目标 `rustflags`。
+
+默认使用带 Web Worker 线程支持的版本，位于安装前缀下的 `share/i2app/sysroots/<commit-hash>-threads/`。给 `cargo-config` 加 `--single-threaded` 可选择单线程版。单独解压的标准库用 `--sysroot DIRECTORY` 指向包含 `i2app-sysroot.json` 的目录。两种模式都校验编译器和接口版本。
+
+#### 从源码构建线程版
+
+本地编译的 `target/release/i2app` 在 `target/` 下查找配套资源。准备好[仓库工具链](../../../rust-toolchain.toml)和 Python 3.11 以上版本后，可在仓库根目录运行以下命令。输出目录应为空。脚本下载并校验官方 `rust-src` 归档，使用临时目录编译。
+
+```sh
+bash scripts/build-virtual-desktop.sh sysroot target/share/i2app/sysroots
+target/release/i2app sysroot list
 ```
 
 新版线程标准库在启动应用前仅加载文件路径和大小。应用可用
