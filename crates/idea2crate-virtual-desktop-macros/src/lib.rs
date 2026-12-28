@@ -12,7 +12,7 @@ pub fn wasm_bindgen(args: TokenStream, input: TokenStream) -> TokenStream {
         || !sig.inputs.is_empty()
         || !sig.generics.params.is_empty()
         || sig.asyncness.is_some()
-        || sig.unsafety.is_some()
+        || matches!(sig.safety, syn::Safety::Unsafe(_))
     {
         return syn::Error::new_spanned(
             sig,

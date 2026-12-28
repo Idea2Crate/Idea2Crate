@@ -6,7 +6,7 @@
 `pack` 调用 PATH 上匹配版本的官方 `wasm-bindgen`，生成绑定并打包为一个 `.i2app` 文件。
 启动本地 Web 服务只需要 CLI 和这一个文件。
 
-SDK 最低支持 Rust 1.95，配合 egui/eframe 0.37。使用随包的 Wasm 标准库编译时，还需按[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)选择精确的 Rust 版本。运行已打包的应用无需安装 Rust。
+当前 SDK 源码要求 Rust 1.101.0 或更新版本，配合 egui/eframe 0.38.1。使用随包的 Wasm 标准库编译时，还需按[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)选择精确的 Rust 版本。运行已打包的应用无需安装 Rust。
 标准启动器使用 eframe 的默认 `WebOptions`。保留 eframe 默认特性的应用在支持 WebGPU 的浏览器中使用 WGPU。
 网页应用沿用 egui 的默认字体。缺失字形由浏览器用系统字体绘制，虚拟桌面的应用 Worker 也使用相同的回退方式。
 项目负责让共享 UI 可编译到 WASM，并适配截图、文件系统、全局快捷键等原生能力。
@@ -132,7 +132,7 @@ i2app export-site a.i2app --no-open b.i2app -o demo
 在 Idea2Crate 仓库根目录执行。首次构建时，准备上文的 Virtual Desktop 标准库和匹配的 `wasm-bindgen`。
 
 ```sh
-cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.130'
+cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.131'
 cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
 cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
   --config "$(./target/release/i2app cargo-config)"
@@ -189,7 +189,7 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 
 ## 2. 在自己的项目接入
 
-把启动器锁定到下载的 CLI 版本。若版本不同，请从对应发布标签打开本指南，核对依赖示例里的 `version` 和 `tag`。
+使用发行包时，把启动器锁定到下载的 CLI 版本。下面的例子对应已发布的 alpha.5，沿用它的 egui/eframe 0.37。使用其他版本时从对应标签打开本指南。
 
 ```toml
 [lib]
@@ -199,6 +199,8 @@ crate-type = ["cdylib"]
 idea2crate-virtual-desktop = { version = "=1.0.0-alpha.5", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.5", features = ["launcher"] }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 ```
+
+使用当前源码时，从同一提交构建 CLI、标准库和应用。将上面 SDK 的 `version` 和 `tag` 替换为 `rev = "<完整提交 SHA>"`，把应用的 `eframe` 和直接使用的 `egui`、`egui-winit` 一起升到 `0.38.1`。用 `cargo tree --target wasm32-unknown-unknown -i egui` 确认应用和 SDK 共用同一份 egui。
 
 `cdylib` 产出交给 `pack` 的原始 `.wasm`。同一个库还要供其他 Rust 目标链接时，再加上 `rlib`。
 
@@ -242,10 +244,10 @@ cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
 生成的浏览器绑定是否导出 `start()`。
 
 用上一步查到的版本核对 `wasm-bindgen --version`，需要安装时将下面的
-`0.2.130` 换成应用解析到的版本：
+`0.2.131` 换成应用解析到的版本。
 
 ```sh
-cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.130'
+cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.131'
 ```
 
 打包并启动服务：
@@ -497,8 +499,7 @@ Service Worker 会补充隔离响应头并自动重载一次。
 ## 3. 接入现有项目时的配置
 
 - 普通 App 和业务逻辑放在可共享的模块或 library，入口只替换构造函数。
-- egui/eframe 必须保持兼容版本和来源。本库默认使用 crates.io 0.37；
-  项目使用 Git 补丁时，在自己的 workspace 中统一 `[patch.crates-io]`。
+- egui/eframe 必须保持兼容版本和来源。项目使用 Git 补丁时，在自己的 workspace 中统一 `[patch.crates-io]`。
 - 原生专属依赖按 target 限制，Web 入口提供浏览器实现或生成的测试数据。
 
 已有 `src/main.rs` 的项目可以沿用二进制目标，见 [记事本的入口](../../../examples/notes/src/main.rs)。
@@ -510,7 +511,7 @@ Service Worker 会补充隔离响应头并自动重载一次。
 `cargo build --release --bin my-app --target wasm32-unknown-unknown` 生成 `my-app.wasm`，再交给 `pack` 或 `run`。
 已有库入口的项目可沿用第 2 节的 `cdylib` 方式。
 
-可以用 [egui 0.37 的 Hello World](https://github.com/emilk/egui/blob/0.37.0/examples/hello_world/src/main.rs)
+可以用 [egui 0.38.1 的 Hello World](https://github.com/emilk/egui/blob/0.38.1/examples/hello_world/src/main.rs)
 验证这条路线。保留它的字段、控件和图片加载代码，按上述步骤接入后，在两个独立
 BrowserContext 中分别修改姓名并点击不同次数的 **Increment**。分别核对各页面显示的
 姓名和年龄，就能同时检查浏览器输入、应用状态更新和会话隔离。

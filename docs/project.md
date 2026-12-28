@@ -39,6 +39,8 @@
 
 开发使用 [Rust 工具链](../rust-toolchain.toml)、Node.js 24、Python 3.11 及以上和 pre-commit 4.7.0。`wasm-bindgen` CLI 版本须匹配 `Cargo.lock`，打包另需 cargo-about 0.9.2。宿主库是默认成员，独立应用用 `-p` 或 `--workspace` 显式构建。
 
+当前源码的 Rust 下限及应用共用的 egui、eframe、WASM 依赖在[工作区清单](../Cargo.toml)统一声明。升级时一起检查启动宏、内置应用和消费方的公开类型。
+
 安装钩子用 `pre-commit install`。已有 `core.hooksPath` 时使用原工具的集成方式，保留安全和 LFS 钩子。[本地检查](../.pre-commit-config.yaml)涵盖格式、WASM 和原生 Clippy、凭据模式及其回归。凭据检查脚本只需 Python 3.9 及以上标准库，不能替代 GitHub 密钥扫描和推送保护。Ubuntu 的 [verify](../.github/workflows/ci.yml) 是合并必需检查。
 
 在仓库根目录按顺序执行，先用普通 WASM 构建。浏览器依赖和 Chromium 的准备步骤见上述 CI。所有构建使用默认 `target/`。

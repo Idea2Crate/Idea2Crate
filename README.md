@@ -45,6 +45,8 @@ cd virtual-desktop
 | 在隔离页面中查找控件、输入和验证结果 | [浏览器测试接口](crates/idea2crate-virtual-desktop/) |
 | 修改宿主、运行检查或报告问题 | [开发指南](docs/project.md) · [贡献指南](CONTRIBUTING.md) |
 
+当前源码使用 Rust 1.101.0 和 egui/eframe 0.38.1。升级应用时，请按[接入指南](crates/idea2crate-virtual-desktop/docs/quick-start.md#2-在自己的项目接入)同步更新 SDK 和应用的 egui 依赖。使用发行包时，以对应标签的说明为准。
+
 ## 按项目使用技能
 
 - [idea2crate-virtual-desktop](skills/idea2crate-virtual-desktop/SKILL.md) 指导接入、打包和测试浏览器桌面。
