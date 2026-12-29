@@ -2,12 +2,12 @@
 name = "virtual-desktop-notes"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version.workspace = true
 license = "MIT"
 publish = false
 
 [dependencies]
-eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+eframe.workspace = true
 idea2crate-file-dialog = { path = "../../crates/idea2crate-file-dialog" }
 idea2crate-ui = { path = "../../crates/idea2crate-ui" }
 idea2crate-virtual-desktop = { path = "../../crates/idea2crate-virtual-desktop" }
@@ -16,8 +16,7 @@ idea2crate-virtual-desktop = { path = "../../crates/idea2crate-virtual-desktop" 
 idea2crate-virtual-desktop = { path = "../../crates/idea2crate-virtual-desktop", features = ["launcher"] }
 
 [target.'cfg(target_os = "linux")'.dependencies.eframe]
-version = "0.37.0"
-default-features = false
+workspace = true
 features = ["x11"]
 
 [lints.rust]

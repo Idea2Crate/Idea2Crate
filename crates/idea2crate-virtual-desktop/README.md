@@ -2,7 +2,9 @@
 
 [English](https://github.com/Idea2Crate/Idea2Crate/blob/main/README.en.md) · [快速入门](docs/quick-start.md) · [记事本示例](../../examples/notes/) · [在线体验](https://idea2crate.github.io/Idea2Crate/examples/notes/)
 
-用同一套 Rust 界面在浏览器演示应用、观察 egui 控件并通过鼠标和键盘测试交互。宿主管理桌面、窗口、内存剪贴板和可选重置。应用负责业务、测试数据和原生服务。库不依赖具体应用或编辑器，采用 Git 依赖，尚未发布到 crates.io。最低 Rust 1.95，应用和库须使用同来源的 egui/eframe 0.37。
+用同一套 Rust 界面在浏览器演示应用、观察 egui 控件并通过鼠标和键盘测试交互。宿主管理桌面、窗口、内存剪贴板和可选重置。应用负责业务、测试数据和原生服务。库不依赖具体应用或编辑器，采用 Git 依赖，尚未发布到 crates.io。
+
+当前源码要求 Rust 1.101.0 或更新版本，应用和 SDK 共用 egui/eframe 0.38.1。升级时同时更新启动宏和 CLI。已发布的版本请查阅[对应标签的接入说明](docs/quick-start.md#2-在自己的项目接入)。
 
 ## 打包与运行
 

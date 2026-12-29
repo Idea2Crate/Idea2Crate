@@ -28,7 +28,9 @@ Open the printed loopback address. The clipboard stays inside the page. Only run
 
 ## Bring an egui app
 
-Use the launcher, macro and CLI from the same release. Follow the [Notes example](examples/notes/) to reuse the native eframe app factory and keep OS services in platform adapters. Match the Rust WebAssembly standard libraries in the archive and the `wasm-bindgen` version in your lockfile.
+Use the launcher, macro and CLI from the same release or source revision. Current source requires Rust 1.101.0 or later and egui/eframe 0.38.1. Update the SDK and your app together so both use the same egui types. Follow the [Notes example](examples/notes/) to reuse the native eframe app factory and keep OS services in platform adapters. Match `wasm-bindgen` to your lockfile.
+
+Running packaged apps needs no Rust installation. To compile with the bundled Wasm standard library, find your CLI in the [Rust compatibility table](https://idea2crate.github.io/Idea2Crate/#rust). In a build from current source, `i2app sysroot list` shows the active compiler and both library variants. Add `--json` for scripts. The full compiler commit must match. Select the same installed toolchain for both `i2app cargo-config` and Cargo.
 
 Use `i2app run` for development and `i2app pack` to create a bundle. Run `i2app export-site --open notes --no-system-clipboard -o site` to publish the full desktop. To include an app, use `i2app export-site --desktop app.i2app --no-system-clipboard -o site`. A single input without desktop options opens as a standalone page. Serve the output directory over HTTPS or loopback HTTP.
 

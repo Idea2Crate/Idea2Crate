@@ -1,11 +1,11 @@
-//! Filesystem backend for the i2app build of Rust 1.99.0.
+//! Filesystem backend for the i2app WebAssembly standard library.
 use crate::collections::BTreeMap;
 use crate::ffi::OsString;
 use crate::fs::TryLockError;
 use crate::io::{self, BorrowedCursor, ErrorKind, IoSlice, IoSliceMut, SeekFrom};
 use crate::path::{Component, Path, PathBuf};
 use crate::sync::{Arc, LazyLock, Mutex, MutexGuard};
-pub use crate::sys::fs::common::Dir;
+pub use crate::sys::fs::common::{Dir, ExtraHomeDirs, ExtraMediaDirs};
 use crate::sys::time::SystemTime;
 use crate::sys::unsupported;
 
@@ -609,12 +609,21 @@ impl DirBuilder {
 }
 
 #[derive(Debug)]
-pub struct ReadDir(crate::vec::IntoIter<DirEntry>);
+pub struct ReadDir {
+    path: PathBuf,
+    entries: crate::vec::IntoIter<DirEntry>,
+}
+
+impl ReadDir {
+    pub fn dir(&self) -> io::Result<Dir> {
+        Dir::open_for_traversal(&self.path)
+    }
+}
 
 impl Iterator for ReadDir {
     type Item = io::Result<DirEntry>;
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next().map(Ok)
+        self.entries.next().map(Ok)
     }
 }
 
@@ -642,8 +651,10 @@ pub fn readdir(path: &Path) -> io::Result<ReadDir> {
     if let Some(relative) = shared_path(&path) {
         let entries = workspace::list(relative)?
             .into_iter()
-            .map(|name| DirEntry(path.join(name)));
-        return Ok(ReadDir(entries.collect::<Vec<_>>().into_iter()));
+            .map(|name| DirEntry(path.join(name)))
+            .collect::<Vec<_>>()
+            .into_iter();
+        return Ok(ReadDir { path, entries });
     }
     let tree = TREE.lock().unwrap();
     require_directory(&tree, &path)?;
@@ -663,7 +674,10 @@ pub fn readdir(path: &Path) -> io::Result<ReadDir> {
             }
         }
     }
-    Ok(ReadDir(children.into_iter()))
+    Ok(ReadDir {
+        path,
+        entries: children.into_iter(),
+    })
 }
 
 pub fn stat(path: &Path) -> io::Result<FileAttr> {
@@ -817,6 +831,11 @@ pub fn rename(old: &Path, new: &Path) -> io::Result<()> {
         tree.insert(target, value);
     }
     Ok(())
+}
+
+pub fn rename_noreplace(_old: &Path, _new: &Path) -> io::Result<()> {
+    // The workspace ABI has no atomic rename-if-absent operation.
+    unsupported()
 }
 
 pub fn set_times(_p: &Path, _times: FileTimes) -> io::Result<()> {

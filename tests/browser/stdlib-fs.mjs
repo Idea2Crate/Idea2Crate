@@ -43,7 +43,8 @@ async function checkDraft(page, url, original, releaseRead) {
     if (releaseRead) {
       await app.waitForSnapshot(state => state.controls.some(control =>
         control.role === 'MultilineTextInput' && control.disabled));
-      await page.mouse.move(0, 0);
+      // The window corner animates its resize highlight on hover.
+      await app.surface().hover();
       await app.settle();
       const {frame} = await app.snapshot();
       for (let sample = 0; sample < 5; sample++) await app.settle();

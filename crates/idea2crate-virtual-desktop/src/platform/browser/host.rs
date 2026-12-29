@@ -1,8 +1,5 @@
 //! App-side commands and requests for the desktop host.
-use crate::{
-    BrowserSession, Clipboard,
-    desktop::{CapturedDesktop, Desktop},
-};
+use crate::{BrowserSession, Clipboard, desktop::CapturedDesktop};
 use eframe::egui;
 use js_sys::{Array, Function, Object, Promise, Reflect, Uint8Array};
 use serde::Serialize;
@@ -61,7 +58,7 @@ fn value(object: &JsValue, key: &str) -> Option<String> {
         .as_string()
 }
 
-pub(super) fn command(ctx: &egui::Context, desktop: &Desktop, data: &JsValue) {
+pub(super) fn command(ctx: &egui::Context, desktop: &BrowserSession, data: &JsValue) {
     match value(data, "type").as_deref() {
         Some("show") => desktop.show_main_window(ctx),
         Some("focus") => {
@@ -131,19 +128,21 @@ fn post(
 }
 
 fn image_fields(image: &egui::ColorImage) -> [(&'static str, JsValue); 3] {
-    let bytes = image
-        .as_raw()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|&[r, g, b, a]| {
-            egui::Color32::from_rgba_premultiplied(r, g, b, a).to_srgba_unmultiplied()
-        })
-        .collect::<Vec<_>>();
+    // Opaque screenshots already have the straight RGBA bytes the host expects.
+    let pixels = if image.pixels().iter().all(egui::Color32::is_opaque) {
+        Uint8Array::from(image.as_raw())
+    } else {
+        let rgba: Vec<u8> = image
+            .pixels()
+            .iter()
+            .flat_map(egui::Color32::to_srgba_unmultiplied)
+            .collect();
+        Uint8Array::from(rgba.as_slice())
+    };
     [
         ("width", JsValue::from_f64(image.width() as f64)),
         ("height", JsValue::from_f64(image.height() as f64)),
-        ("pixels", Uint8Array::from(bytes.as_slice()).into()),
+        ("pixels", pixels.into()),
     ]
 }
 
@@ -349,20 +348,17 @@ impl DesktopSettings {
 
     /// Read the host version and installed packages.
     pub async fn info() -> Result<DesktopInfo, JsValue> {
-        serde_json::from_str(&Self::request("info", None).await?)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        Self::request_json("info", None).await
     }
 
     /// List running apps, including development apps.
     pub async fn tasks() -> Result<Vec<DesktopTask>, JsValue> {
-        serde_json::from_str(&Self::request("tasks", None).await?)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        Self::request_json("tasks", None).await
     }
 
     /// Read the desktop page's per-application screen capture permissions.
     pub async fn screen_capture_permissions() -> Result<Vec<ScreenCaptureApplication>, JsValue> {
-        serde_json::from_str(&Self::request("screen-capture-permissions", None).await?)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        Self::request_json("screen-capture-permissions", None).await
     }
 
     /// Update the permission for an installed or development app in this page.
@@ -371,8 +367,7 @@ impl DesktopSettings {
         permission: ScreenCapturePermission,
     ) -> Result<Vec<ScreenCaptureApplication>, JsValue> {
         let value = serde_json::json!({ "app_id": app_id, "permission": permission }).to_string();
-        serde_json::from_str(&Self::request("screen-capture-permissions", Some(&value)).await?)
-            .map_err(|error| JsValue::from_str(&error.to_string()))
+        Self::request_json("screen-capture-permissions", Some(&value)).await
     }
 
     pub async fn open_app(id: &str) -> Result<(), JsValue> {
@@ -395,6 +390,14 @@ impl DesktopSettings {
     /// Ask the desktop to confirm and uninstall a user-installed application.
     pub async fn uninstall(id: &str) -> Result<bool, JsValue> {
         Ok(Self::request("uninstall", Some(id)).await? == "true")
+    }
+
+    async fn request_json<T: serde::de::DeserializeOwned>(
+        action: &str,
+        value: Option<&str>,
+    ) -> Result<T, JsValue> {
+        serde_json::from_str(&Self::request(action, value).await?)
+            .map_err(|error| JsValue::from_str(&error.to_string()))
     }
 
     async fn request(action: &str, value: Option<&str>) -> Result<String, JsValue> {

@@ -1,6 +1,6 @@
 //! Run the standard eframe App inside the shared browser desktop.
 use super::{AgentBridge, Reset, available_document, viewports::Viewports};
-use crate::desktop::Desktop;
+use crate::BrowserSession;
 use eframe::{App, Frame, egui};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::*};
@@ -98,7 +98,7 @@ async fn launch_canvas(
                 let mut app = DesktopApp::new(cc, app_creator, title, |_| {})?;
                 app.page_links = page_links;
                 *bridge.borrow_mut() = Some(
-                    AgentBridge::install_for(&cc.egui_ctx, app.desktop.session(), reset)
+                    AgentBridge::install_for(&cc.egui_ctx, &app.desktop, reset)
                         .map_err(|error| format!("Virtual Desktop bridge: {error:?}"))?,
                 );
                 Ok(Box::new(app))
@@ -110,7 +110,7 @@ async fn launch_canvas(
 
 pub(super) struct DesktopApp {
     instance: Box<dyn App>,
-    pub(super) desktop: Desktop,
+    pub(super) desktop: BrowserSession,
     pub(super) viewports: Viewports,
     title: String,
     page_links: Option<(String, &'static str)>,
@@ -121,11 +121,11 @@ impl DesktopApp {
         creation: &eframe::CreationContext<'_>,
         app_creator: eframe::AppCreator<'static>,
         title: String,
-        configure: impl FnOnce(&Desktop),
+        configure: impl FnOnce(&BrowserSession),
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         // Compose child viewports before the observer reads the finished frame.
         let viewports = Viewports::install(&creation.egui_ctx);
-        let desktop = Desktop::install(&creation.egui_ctx);
+        let desktop = BrowserSession::install(&creation.egui_ctx);
         configure(&desktop);
         Ok(Self {
             instance: app_creator(creation)?,
@@ -152,7 +152,7 @@ impl App for DesktopApp {
             }
             self.instance.ui(ui, frame);
         });
-        self.viewports.show(ui.ctx(), self.desktop.session());
+        self.viewports.show(ui.ctx(), &self.desktop);
     }
 
     fn logic(&mut self, ctx: &egui::Context, frame: &mut Frame) {
@@ -177,8 +177,7 @@ impl App for DesktopApp {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         super::host::apply_system_appearance(ctx, input);
-        self.viewports
-            .route_input(ctx, input, self.desktop.session());
+        self.viewports.route_input(ctx, input, &self.desktop);
         super::host::receive_open_files(ctx, input);
         self.instance.raw_input_hook(ctx, input);
     }

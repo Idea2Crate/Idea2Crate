@@ -1,5 +1,8 @@
-use crate::{Result, cli::CargoConfigOptions};
-use serde::Deserialize;
+use crate::{
+    Result,
+    cli::CargoConfigOptions,
+    sysroot::{self, TARGET},
+};
 use sha2::{Digest, Sha256};
 use std::{
     env, fs,
@@ -8,18 +11,7 @@ use std::{
     process::Command,
 };
 
-const TARGET: &str = "wasm32-unknown-unknown";
-const MOUNTED_FILESYSTEM_ABIS: [u32; 2] = [1, 2];
-const THREADS_ABI: u32 = 1;
 const LINKER: &str = "I2APP_RUST_LLD";
-
-#[derive(Deserialize)]
-struct SysrootInfo {
-    rustc_commit: String,
-    filesystem_abi: u32,
-    threads_abi: Option<u32>,
-    revision: String,
-}
 
 pub fn print_path(options: CargoConfigOptions) -> Result<()> {
     let executable = env::current_exe()?;
@@ -28,77 +20,14 @@ pub fn print_path(options: CargoConfigOptions) -> Result<()> {
             return Err(format!("unset {name} so Cargo can load the target rustflags").into());
         }
     }
-    let version = rustc(&["-vV"])?;
-    let field = |name| {
-        version
-            .lines()
-            .find_map(|line| line.strip_prefix(name))
-            .ok_or_else(|| format!("rustc did not report {name}"))
-    };
-    let commit = field("commit-hash: ")?;
-    let host = field("host: ")?;
-    if commit.len() != 40 || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err("rustc did not report a usable commit hash".into());
-    }
-    if host.is_empty()
-        || !host
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    {
-        return Err("rustc did not report a usable host triple".into());
-    }
-    let threads = !options.single_threaded;
-    let variant = if threads {
-        format!("{commit}-threads")
-    } else {
-        commit.to_owned()
-    };
-    let sysroot = match options.sysroot {
-        Some(path) => path,
-        None => executable
-            .parent()
-            .and_then(Path::parent)
-            .ok_or("i2app executable has no installation prefix")?
-            .join("share/i2app/sysroots")
-            .join(variant),
-    };
-    let manifest = sysroot.join("i2app-sysroot.json");
-    let info: SysrootInfo = serde_json::from_slice(&fs::read(&manifest).map_err(|error| {
-        format!(
-            "no usable Virtual Desktop standard library for rustc {commit} at {}: {error}; \
-             extract the matching sysroot kit or pass --sysroot DIRECTORY",
-            manifest.display()
-        )
-    })?)?;
-    if info.rustc_commit != commit
-        || !MOUNTED_FILESYSTEM_ABIS.contains(&info.filesystem_abi)
-        || (!threads && info.filesystem_abi != 1)
-        || info.threads_abi != threads.then_some(THREADS_ABI)
-        || info.revision.len() != 64
-        || !info.revision.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(format!(
-            "incompatible Virtual Desktop standard library at {}",
-            manifest.display()
-        )
-        .into());
-    }
-    let sysroot = sysroot.canonicalize()?;
-    let library = sysroot.join("lib/rustlib").join(TARGET).join("lib");
-    if !fs::read_dir(&library)?.any(|entry| {
-        entry.ok().is_some_and(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            (name == "libstd.rlib" || name.starts_with("libstd-") && name.ends_with(".rlib"))
-                && entry.path().is_file()
-        })
-    }) {
-        return Err(format!("missing Wasm standard library in {}", library.display()).into());
-    }
-    let compiler_sysroot = PathBuf::from(rustc(&["--print", "sysroot"])?.trim());
+    let compiler = sysroot::compiler().map_err(|error| {
+        format!("{error}\nRun 'i2app sysroot list' to see the bundled versions.")
+    })?;
+    let (sysroot, info) = sysroot::resolve(&compiler, &options)?;
+    let compiler_sysroot = PathBuf::from(sysroot::rustc(&["--print", "sysroot"])?.trim());
     let linker = compiler_sysroot
         .join("lib/rustlib")
-        .join(host)
+        .join(compiler.host)
         .join("bin")
         .join(format!("rust-lld{}", env::consts::EXE_SUFFIX));
     if !linker.is_file() {
@@ -117,7 +46,7 @@ pub fn print_path(options: CargoConfigOptions) -> Result<()> {
         "-Clink-arg=--export=i2app_mount_file_v{}",
         info.filesystem_abi
     ));
-    if threads {
+    if !options.single_threaded {
         rustflags.extend(
             [
                 "-Ctarget-feature=+atomics,+bulk-memory,+mutable-globals",
@@ -137,7 +66,7 @@ pub fn print_path(options: CargoConfigOptions) -> Result<()> {
             .map(str::to_owned),
         );
     }
-    let bootstrap = if threads {
+    let bootstrap = if !options.single_threaded {
         // These bindings currently use unstable TLS attributes on threaded Wasm.
         "RUSTC_BOOTSTRAP = { value = \"wasm_bindgen,js_sys\", force = true }\n"
     } else {
@@ -206,20 +135,4 @@ fn link(linker: &Path) -> Result<i32> {
 fn utf8_path(path: &Path) -> Result<&str> {
     path.to_str()
         .ok_or_else(|| format!("path is not UTF-8: {}", path.display()).into())
-}
-
-fn rustc(args: &[&str]) -> Result<String> {
-    let program = env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let output = Command::new(&program)
-        .args(args)
-        .output()
-        .map_err(|error| format!("could not run Rust compiler {program:?}: {error}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "rustc failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )
-        .into());
-    }
-    Ok(String::from_utf8(output.stdout)?)
 }

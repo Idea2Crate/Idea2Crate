@@ -2,7 +2,7 @@
 name = "virtual-desktop-startup-failure"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.95"
+rust-version.workspace = true
 license = "MIT"
 publish = false
 
@@ -11,8 +11,8 @@ crate-type = ["cdylib"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 idea2crate-virtual-desktop = { path = "../../../../crates/idea2crate-virtual-desktop", features = ["launcher"] }
-eframe = { version = "0.37.0", default-features = false }
-wasm-bindgen = "0.2.129"
+eframe.workspace = true
+wasm-bindgen.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

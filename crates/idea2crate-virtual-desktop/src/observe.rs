@@ -1,5 +1,8 @@
 use super::*;
-use egui::Rect;
+use egui::{
+    Event, Key, Rect,
+    accesskit::{Node, Role, Toggled, TreeUpdate},
+};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -153,11 +156,7 @@ fn serialize_id<S: serde::Serializer>(id: &u64, serializer: S) -> Result<S::Ok, 
     serializer.serialize_str(&id.to_string())
 }
 
-fn accessible_name(
-    id: u64,
-    nodes: &HashMap<u64, &egui::accesskit::Node>,
-    visited: &mut Vec<u64>,
-) -> String {
+fn accessible_name(id: u64, nodes: &HashMap<u64, &Node>, visited: &mut Vec<u64>) -> String {
     if visited.contains(&id) {
         return String::new();
     }
@@ -168,7 +167,7 @@ fn accessible_name(
     if let Some(label) = node.label() {
         return label.to_owned();
     }
-    if node.role() == egui::accesskit::Role::Label {
+    if node.role() == Role::Label {
         return node.value().unwrap_or_default().to_owned();
     }
     node.labelled_by()
@@ -177,6 +176,95 @@ fn accessible_name(
         .filter(|name| !name.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+impl Snapshot {
+    fn update_accesskit(&mut self, ctx: &Context, tree: &TreeUpdate) {
+        let parents = tree
+            .nodes
+            .iter()
+            .flat_map(|(id, node)| node.children().iter().map(move |child| (child.0, id.0)))
+            .collect::<HashMap<_, _>>();
+        let nodes = tree
+            .nodes
+            .iter()
+            .map(|(id, node)| (id.0, node))
+            .collect::<HashMap<_, _>>();
+        let is_window = |node: &Node| matches!(node.role(), Role::Window | Role::Dialog);
+        let window_of = |mut id: u64| {
+            for _ in 0..=nodes.len() {
+                let node = nodes.get(&id)?;
+                if is_window(node) && node.bounds().is_some() {
+                    return Some(id.to_string());
+                }
+                id = *parents.get(&id)?;
+            }
+            None
+        };
+
+        self.controls.clear();
+        self.windows.clear();
+        let mut visited = Vec::new();
+        for (id, node) in &tree.nodes {
+            let Some(bounds) = node.bounds() else {
+                continue;
+            };
+            if node.is_hidden() || node.role() == Role::TextRun {
+                continue;
+            }
+            let bounds = [bounds.x0, bounds.y0, bounds.x1, bounds.y1];
+            if is_window(node) {
+                self.windows.push(WindowSnapshot {
+                    id: id.0,
+                    layer: None,
+                    title: node.label().unwrap_or_default().to_owned(),
+                    bounds: bounds.map(|value| value as f32),
+                });
+            }
+            visited.clear();
+            let toggled = node.toggled();
+            self.controls.push(Control {
+                id: id.0.to_string(),
+                key: node.author_id().map(str::to_owned),
+                role: node.role().into(),
+                label: accessible_name(id.0, &nodes, &mut visited),
+                value: node.value().map(str::to_owned),
+                bounds,
+                disabled: node.is_disabled(),
+                parent: parents.get(&id.0).map(u64::to_string),
+                window: window_of(id.0),
+                focused: tree.focus == *id,
+                checked: match toggled {
+                    Some(Toggled::True) => Some(true),
+                    Some(Toggled::False) => Some(false),
+                    _ => None,
+                },
+                mixed: toggled == Some(Toggled::Mixed),
+                selected: node.is_selected(),
+                expanded: node.is_expanded(),
+                numeric_value: node.numeric_value(),
+                min: node.min_numeric_value(),
+                max: node.max_numeric_value(),
+            });
+        }
+        self.controls.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        self.focused_control = Some(tree.focus.0.to_string());
+        self.focused_window = if ctx.input(|input| input.focused) {
+            window_of(tree.focus.0)
+        } else {
+            None
+        };
+        WindowSnapshot::link_layers(ctx, &mut self.windows);
+    }
+}
+
+// A minimized app can miss pointer-up. Clear the gesture without a synthetic click.
+pub(crate) fn cancel_gesture(ctx: &Context) {
+    if ctx.input(|input| input.pointer.any_down()) {
+        ctx.input_mut(|input| input.pointer = Default::default());
+        ctx.stop_dragging();
+        egui::DragAndDrop::clear_payload(ctx);
+    }
 }
 
 pub(super) struct Observer(pub BrowserSession);
@@ -188,22 +276,9 @@ impl egui::plugin::Plugin for Observer {
         // The web bridge suppresses the browser's clipboard default action. Keep
         // real key events for application shortcuts and add standard egui events.
         if !input.focused {
-            if input.viewport_id != egui::ViewportId::ROOT {
-                return;
-            }
-            self.0.0.lock().clipboard_events.clear();
-            // A minimized app can miss the browser's pointer-up event.
-            // Cancel the old gesture without delivering an artificial click.
-            let canceled = ctx.input_mut(|previous| {
-                if !previous.pointer.any_down() {
-                    return false;
-                }
-                previous.pointer = Default::default();
-                true
-            });
-            if canceled {
-                ctx.stop_dragging();
-                egui::DragAndDrop::clear_payload(ctx);
+            if input.viewport_id == egui::ViewportId::ROOT {
+                self.0.0.lock().clipboard_events.clear();
+                cancel_gesture(ctx);
             }
             return;
         }
@@ -212,7 +287,7 @@ impl egui::plugin::Plugin for Observer {
             .extend(std::mem::take(&mut self.0.0.lock().clipboard_events));
         let mut clipboard = Vec::new();
         for event in &input.events {
-            if let egui::Event::Key {
+            if let Event::Key {
                 key,
                 pressed: true,
                 modifiers,
@@ -223,25 +298,11 @@ impl egui::plugin::Plugin for Observer {
                 && !modifiers.shift
             {
                 match key {
-                    egui::Key::C
-                        if !input
-                            .events
-                            .iter()
-                            .any(|event| matches!(event, egui::Event::Copy)) =>
-                    {
-                        clipboard.push(egui::Event::Copy)
-                    }
-                    egui::Key::X
-                        if !input
-                            .events
-                            .iter()
-                            .any(|event| matches!(event, egui::Event::Cut)) =>
-                    {
-                        clipboard.push(egui::Event::Cut)
-                    }
-                    egui::Key::V
+                    Key::C if !input.events.contains(&Event::Copy) => clipboard.push(Event::Copy),
+                    Key::X if !input.events.contains(&Event::Cut) => clipboard.push(Event::Cut),
+                    Key::V
                         if !input.events.iter().any(|event| {
-                            matches!(event, egui::Event::Paste(_) | egui::Event::PasteImage(_))
+                            matches!(event, Event::Paste(_) | Event::PasteImage(_))
                         }) =>
                     {
                         clipboard.extend(self.0.paste_event());
@@ -274,96 +335,7 @@ impl egui::plugin::Plugin for Observer {
         }
         let mut state = self.0.0.lock();
         if let Some(tree) = &output.platform_output.accesskit_update {
-            let parents = tree
-                .nodes
-                .iter()
-                .flat_map(|(id, node)| node.children().iter().map(move |child| (child.0, id.0)))
-                .collect::<HashMap<_, _>>();
-            let nodes = tree
-                .nodes
-                .iter()
-                .map(|(id, node)| (id.0, node))
-                .collect::<HashMap<_, _>>();
-            let window_of = |mut id: u64| {
-                for _ in 0..=nodes.len() {
-                    if nodes.get(&id).is_some_and(|node| {
-                        node.bounds().is_some()
-                            && matches!(
-                                node.role(),
-                                egui::accesskit::Role::Window | egui::accesskit::Role::Dialog
-                            )
-                    }) {
-                        return Some(id);
-                    }
-                    id = *parents.get(&id)?;
-                }
-                None
-            };
-            state.snapshot.controls = tree
-                .nodes
-                .iter()
-                .filter_map(|(id, node)| {
-                    let bounds = node.bounds()?;
-                    if node.is_hidden() || node.role() == egui::accesskit::Role::TextRun {
-                        return None;
-                    }
-                    Some(Control {
-                        id: id.0.to_string(),
-                        key: node.author_id().map(str::to_owned),
-                        role: node.role().into(),
-                        label: accessible_name(id.0, &nodes, &mut Vec::new()),
-                        value: node.value().map(str::to_owned),
-                        bounds: [bounds.x0, bounds.y0, bounds.x1, bounds.y1],
-                        disabled: node.is_disabled(),
-                        parent: parents.get(&id.0).map(u64::to_string),
-                        window: window_of(id.0).map(|id| id.to_string()),
-                        focused: tree.focus == *id,
-                        checked: node.toggled().and_then(|value| match value {
-                            egui::accesskit::Toggled::True => Some(true),
-                            egui::accesskit::Toggled::False => Some(false),
-                            egui::accesskit::Toggled::Mixed => None,
-                        }),
-                        mixed: node.toggled() == Some(egui::accesskit::Toggled::Mixed),
-                        selected: node.is_selected(),
-                        expanded: node.is_expanded(),
-                        numeric_value: node.numeric_value(),
-                        min: node.min_numeric_value(),
-                        max: node.max_numeric_value(),
-                    })
-                })
-                .collect();
-            state.snapshot.controls.sort_by(|a, b| a.id.cmp(&b.id));
-            state.snapshot.focused_control = Some(tree.focus.0.to_string());
-            state.snapshot.focused_window = if ctx.input(|input| input.focused) {
-                window_of(tree.focus.0).map(|id| id.to_string())
-            } else {
-                None
-            };
-            state.snapshot.windows = tree
-                .nodes
-                .iter()
-                .filter_map(|(id, node)| {
-                    (!node.is_hidden()
-                        && matches!(
-                            node.role(),
-                            egui::accesskit::Role::Window | egui::accesskit::Role::Dialog
-                        ))
-                    .then_some(())?;
-                    let bounds = node.bounds()?;
-                    Some(WindowSnapshot {
-                        id: id.0,
-                        layer: None,
-                        title: node.label().unwrap_or_default().to_owned(),
-                        bounds: [
-                            bounds.x0 as f32,
-                            bounds.y0 as f32,
-                            bounds.x1 as f32,
-                            bounds.y1 as f32,
-                        ],
-                    })
-                })
-                .collect();
-            WindowSnapshot::link_layers(ctx, &mut state.snapshot.windows);
+            state.snapshot.update_accesskit(ctx, tree);
         }
         state.snapshot.bounds = rect_array(ctx.viewport_rect());
         state.snapshot.frame = ctx.cumulative_frame_nr();
@@ -373,7 +345,7 @@ impl egui::plugin::Plugin for Observer {
         state.snapshot.pointer = platform::pointer(ctx)
             .or_else(|| PointerSnapshot::read(ctx, ctx.viewport_id(), egui::Vec2::ZERO));
         state.snapshot.clipboard_image_size = match &state.surface.clipboard {
-            Some(Clipboard::Image(image)) => Some([image.width(), image.height()]),
+            Some(Clipboard::Image(image)) => Some(image.resolution()),
             _ => None,
         };
         state.snapshot.clipboard_has_text =

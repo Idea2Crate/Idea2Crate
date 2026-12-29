@@ -58,6 +58,10 @@ try {
     const repo = 'https://github.com/Idea2Crate/Idea2Crate';
     const links = await page.locator('a').evaluateAll(anchors => anchors.map(a => a.href));
     assert.ok(links.includes(`${repo}/releases`), 'the download includes prereleases');
+    await page.getByRole('link', {name: 'Rust 版本'}).click();
+    const compatibility = page.locator('#rust table');
+    await compatibility.waitFor();
+    const sources = await compatibility.locator('a').evaluateAll(anchors => anchors.map(a => a.href));
     await page.getByRole('link', {name: /打开虚拟桌面/}).click();
     await page.waitForURL(url);
     const source = await page.locator(`#app-links a[href^="${repo}/tree/"]`).getAttribute('href');
@@ -66,6 +70,8 @@ try {
     if (process.env.GITHUB_SHA) assert.equal(revision, process.env.GITHUB_SHA);
     const version = await page.locator('#version').getAttribute('data-version');
     const notes = `${repo}/blob/${revision}/docs/releases/${version}`;
+    assert.ok(sources.includes(`${repo}/blob/${revision}/rust-toolchain.toml`) &&
+      sources.includes(`${notes}.md`), 'source builds and release kits have distinct Rust entries');
     assert.ok(links.includes(`${notes}.md`) && links.includes(`${notes}-security.md`),
       'both reports match the running desktop, even before the tag exists');
   }

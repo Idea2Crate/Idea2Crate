@@ -32,8 +32,19 @@ jobs:
         run: |
           bash scripts/virtual-desktop-archive.sh unpack target/virtual-desktop-archives "$RUNNER_TEMP/checked" "$TARGET"
           expected="$(target/release/i2app --version)"
-          actual="$("$RUNNER_TEMP/checked/virtual-desktop/bin/i2app" --version)"
+          prefix="$RUNNER_TEMP/checked/virtual-desktop"
+          cli="$prefix/bin/i2app"
+          actual="$("$cli" --version)"
           test -n "$actual" && test "$actual" = "$expected"
+          test -s "$("$cli" cargo-config)"
+          test -s "$("$cli" cargo-config --single-threaded)"
+          RUSTC="$RUNNER_TEMP/missing-rustc" "$cli" sysroot list --json |
+            jq -e '.rustc == null and (.sysroots | length == 2) and all(.sysroots[]; .matches_rustc == false)'
+          if error=$("$cli" cargo-config --single-threaded --sysroot "$prefix"/share/i2app/sysroots/*-threads 2>&1); then
+            echo 'A threaded sysroot was accepted in single-threaded mode' >&2
+            exit 1
+          fi
+          [[ "$error" == *"single-threaded"* && "$error" == *"found Rust"* && "$error" == *"i2app sysroot list"* ]]
       - name: 确认测试签名无法通过发行验签
         if: runner.os == 'macOS'
         run: |

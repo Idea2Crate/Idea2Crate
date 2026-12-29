@@ -35,7 +35,7 @@ cd "$output/virtual-desktop"
 [[ -x bin/i2app && -f bin/i2app ]]
 cmp "$repo/docs/releases/$version.md" README.md
 cmp "$repo/docs/releases/$version-security.md" SECURITY.md
-for file in LICENSE THIRD-PARTY-NOTICES.txt RUST-{LICENSE-APACHE,LICENSE-MIT,COPYRIGHT} \
+for file in LICENSE COMPATIBILITY.md THIRD-PARTY-NOTICES.txt RUST-{LICENSE-APACHE,LICENSE-MIT,COPYRIGHT} \
     bin/apps/{app-manager,files,notes,settings,task-manager}.i2app \
     share/i2app/sysroots/{*-threads,*[0-9a-f]}/i2app-sysroot.json; do
     [[ -f "$file" && -s "$file" ]] || { echo "Missing $file" >&2; exit 1; }

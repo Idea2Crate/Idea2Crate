@@ -26,16 +26,7 @@ pub(crate) fn tooltip_text(ui: &mut egui::Ui, text: egui::WidgetText) {
     ui.add(egui::Label::new(text).wrap());
 }
 
-#[derive(Clone)]
-pub(crate) struct Desktop {
-    pub(crate) sandbox: BrowserSession,
-}
-
-impl Desktop {
-    pub(crate) fn attached(ctx: &Context) -> Option<Self> {
-        BrowserSession::attached(ctx).map(|sandbox| Self { sandbox })
-    }
-
+impl BrowserSession {
     pub(crate) fn visible_layers<T>(
         &self,
         ctx: &Context,
@@ -50,7 +41,7 @@ impl Desktop {
                 .map(|layer| (layer, memory.to_global.get(&layer).copied()))
                 .collect::<Vec<_>>()
         });
-        let state = self.sandbox.0.lock();
+        let state = self.0.lock();
         layers
             .into_iter()
             .filter_map(|(layer, transform)| {
