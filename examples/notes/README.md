@@ -1,15 +1,21 @@
 # 在虚拟桌面运行记事本
 
-[在线体验](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [English](../../README.en.md) · [完整接入步骤](../../crates/idea2crate-virtual-desktop/docs/quick-start.md)
+[English](README.en.md) · [在线体验](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [完整接入步骤](../../crates/idea2crate-virtual-desktop/docs/quick-start.md)
 
 记事本在原生和浏览器共用 [`create_app()`](src/main.rs)、[编辑界面](src/app.rs)、文件选择接口和 `std::fs`。原生入口调用 `eframe::run_native`，WASM 入口启用 `launcher` 并导出 `start()`。原生运行只需在仓库根目录执行 `cargo run --release --locked -p virtual-desktop-notes`。
 
 ## 构建并运行 Web 版
 
-准备仓库锁定的 Rust、`wasm32-unknown-unknown`、匹配的 `wasm-bindgen` 和[配套标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#用标准库读写挂载文件)。在仓库根目录运行以下命令。
+先在仓库根目录[构建 CLI 和线程标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#从源码构建线程版)。核对 `wasm-bindgen` 版本后，再编译和打包记事本。
 
 ```sh
-cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
+cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
+wasm-bindgen --version
+```
+
+两者版本应完全一致。构建时使用仓库锁定的 Rust 和 `wasm32-unknown-unknown` 目标。
+
+```sh
 cli=./target/release/i2app
 wasm=target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
 cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \

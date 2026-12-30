@@ -1,6 +1,6 @@
 # Idea2Crate Virtual Desktop 快速入门
 
-[打开在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [运行 CLI](#下载并验证-cli) · [指定启动应用](#指定启动应用) · [接入项目](#2-在自己的项目接入) · [发布静态站点](#导出到-github-pages)
+[English](quick-start.en.md) · [打开在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [运行 CLI](#下载并验证-cli) · [指定启动应用](#指定启动应用) · [接入项目](#2-在自己的项目接入) · [发布静态站点](#导出到-github-pages) · [并行测试](#4-agent-用正常浏览器输入操作)
 
 项目用 Cargo 编译出原始 `.wasm`，然后交给 `i2app pack`。
 `pack` 调用 PATH 上匹配版本的官方 `wasm-bindgen`，生成绑定并打包为一个 `.i2app` 文件。
@@ -16,8 +16,12 @@
 从 [GitHub Releases](https://github.com/Idea2Crate/Idea2Crate/releases) 下载适合本机的归档和同名 `.sha256` 文件。使用现有项目时，选择与启动器和宏一致的版本。把 `ARCHIVE` 换成完整文件名，校验失败时停止。
 
 ```sh
-shasum -a 256 -c ARCHIVE.sha256
-tar -xzf ARCHIVE
+shasum -a 256 -c ARCHIVE.sha256 && tar -xzf ARCHIVE
+```
+
+macOS 版使用固定自签名证书，未经 Apple 公证。运行前按包内 `SECURITY.md` 或[同版本安全报告](https://github.com/Idea2Crate/Idea2Crate/tree/main/docs/releases)核对身份。验签失败时停止运行，重新核对来源。
+
+```sh
 cd virtual-desktop
 ./bin/i2app --version
 ./bin/i2app run --open notes -p 0 --no-system-clipboard
@@ -25,8 +29,6 @@ cd virtual-desktop
 
 打开终端打印的网址。在记事本保存 `trip.txt`，再从文件管理器双击它。按 Ctrl+C 停止服务。
 下文的 `i2app` 指解压目录里的 `bin/i2app`，请保留旁边的 `apps/` 和配套的 `share/`。
-
-macOS 的 `bin/i2app` 使用固定自签名证书，未经 Apple 公证。按包内 `SECURITY.md` 或[同版本安全报告](https://github.com/Idea2Crate/Idea2Crate/tree/main/docs/releases)核对身份。签名校验失败时停止运行，重新核对来源。
 
 ## 安装应用到虚拟桌面
 
@@ -129,25 +131,9 @@ i2app export-site a.i2app --no-open b.i2app -o demo
 
 ## 1. 运行完整示例
 
-在 Idea2Crate 仓库根目录执行。首次构建时，准备上文的 Virtual Desktop 标准库和匹配的 `wasm-bindgen`。
-
-```sh
-cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.131'
-cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
-cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
-  --config "$(./target/release/i2app cargo-config)"
-./target/release/i2app pack target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm \
-  --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 \
-  --icon examples/notes/icon.png -c examples/notes/example.txt:example.txt \
-  -o target/web/notes.i2app
-./target/release/i2app run target/web/notes.i2app
-```
-
-第一次构建需要工具链声明的 `wasm32-unknown-unknown` target。启动时会打印监听信息，
-例如 `Serving HTTP on 127.0.0.1 port 8080 (http://127.0.0.1:8080/) ...`。
-打开命令打印的网址，记事本会随桌面启动。用 `run -p 0` 可选用空闲端口，
-以便同时启动多个进程。也可以让多个 BrowserContext 共用一个服务，资源响应可并行处理，
-每个页面仍有独立的 App 和内存剪贴板。
+按[记事本示例](../../../examples/notes/README.md#构建并运行-web-版)在仓库根目录构建 CLI、打包并运行应用。
+打开终端打印的网址，记事本会随桌面启动。示例用 `-p 0` 选择空闲端口，
+用 `--no-system-clipboard` 将剪贴板限制在当前页面。多个浏览器上下文可[并行使用同一服务](#4-agent-用正常浏览器输入操作)。
 
 默认监听本机回环地址 `127.0.0.1`。Ctrl+C 结束服务。
 从旧版迁移时，将启动命令改为 `run APP.i2app`，将打包输出改为
@@ -224,40 +210,36 @@ fn create_app() -> eframe::AppCreator<'static> {
 沿用项目原生入口的 eframe 特性，例如 Linux 上使用的 `x11` 或 `wayland`。
 平台专属依赖和实现由宿主入口或适配层管理。
 
-安装与依赖使用同一提交的 Virtual Desktop CLI：
+已有对应发行包时直接使用其中的 CLI。从源码安装时，将 `REVIEWED_COMMIT_SHA` 换成依赖锁定的提交。单独安装 CLI 不含内置应用和标准库。
 
 ```sh
 cargo install --locked --git https://github.com/Idea2Crate/Idea2Crate --rev REVIEWED_COMMIT_SHA --features cli --bin i2app idea2crate-virtual-desktop
 ```
 
-在应用目录编译 WASM，并查看应用锁定的 `wasm-bindgen` 版本。使用 `std::fs`
+在应用目录编译 WASM，并查看应用锁定的 `wasm-bindgen` 版本。缺少编译目标时先运行 `rustup target add wasm32-unknown-unknown`。使用 `std::fs`
 读取挂载资源或使用 `std::thread` 时，先[准备配套标准库](#用标准库读写挂载文件)，
 再给以下 `cargo build` 加上 `--config "$(i2app cargo-config)"`。
 
 ```sh
-rustup target add wasm32-unknown-unknown
 cargo build --release --lib --target wasm32-unknown-unknown
 cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
+wasm-bindgen --version
 ```
 
-标准 eframe 接入使用 `wasm32-unknown-unknown`。打包时 CLI 检查 WASM 格式和
-生成的浏览器绑定是否导出 `start()`。
-
-用上一步查到的版本核对 `wasm-bindgen --version`，需要安装时将下面的
-`0.2.131` 换成应用解析到的版本。
+只有在缺少 `wasm-bindgen` 或版本不匹配时才需安装对应的 CLI。把 `X.Y.Z` 换成上一步 `cargo tree` 显示的版本号。
 
 ```sh
-cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=0.2.131'
+cargo install --locked --bin wasm-bindgen wasm-bindgen-cli --version '=X.Y.Z'
 ```
 
-打包并启动服务：
+打包时 CLI 检查 WASM 格式和生成的浏览器绑定是否导出 `start()`。把 `my_app` 换成实际产物名。
 
 ```sh
 i2app pack target/wasm32-unknown-unknown/release/my_app.wasm -o target/my_app.i2app
-i2app run target/my_app.i2app
+i2app run target/my_app.i2app -p 0 --no-system-clipboard
 ```
 
-将 `my_app` 换成项目库的实际文件名。项目自行选择 Cargo features、profile 和输出目录。
+项目自行选择 Cargo features、profile 和输出目录。
 省略 `-o` 时，`pack` 在输入文件旁生成同名 `.i2app`。用 `-o` 或 `--output` 可指定路径。
 默认从 PATH 查找命令。`run` 和 `pack` 都可以用
 `--wasm-bindgen /path/to/wasm-bindgen` 指定可执行文件。
@@ -399,6 +381,7 @@ i2app sysroot list --json
 本地编译的 `target/release/i2app` 在 `target/` 下查找配套资源。准备好[仓库工具链](../../../rust-toolchain.toml)和 Python 3.11 以上版本后，可在仓库根目录运行以下命令。输出目录应为空。脚本下载并校验官方 `rust-src` 归档，使用临时目录编译。
 
 ```sh
+cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
 bash scripts/build-virtual-desktop.sh sysroot target/share/i2app/sysroots
 target/release/i2app sysroot list
 ```
@@ -526,14 +509,16 @@ BrowserContext 中分别修改姓名并点击不同次数的 **Increment**。分
 
 ## 4. Agent 用正常浏览器输入操作
 
+使用带内置应用的 CLI 时，运行 `i2app run --open notes -p 0 --no-system-clipboard`。从源码构建时，直接使用[记事本示例](../../../examples/notes/README.md#构建并运行-web-版)打印的网址。[并行测试](../../../tests/browser/parallel.mjs)用三个独立的浏览器上下文打开同一网址，验证输入、剪贴板和重置互不干扰。
+
 从正在运行的服务获取同一版本的 `client.mjs`，放在测试脚本旁边。用终端打印的地址替换下面的示例地址。
 
 ```sh
 curl -fS http://127.0.0.1:49152/client.mjs -o client.mjs
 ```
 
-下面的脚本从 Dock 打开记事本，输入文字，再确认「新建」会打开另一个空白文档。
-`browser` 是已启动的 Playwright 浏览器，`demoUrl` 是[在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)或已安装记事本的本地桌面网址。
+下面的脚本在自动打开的记事本里输入文字，再确认「新建」会打开另一个空白文档。
+`browser` 是已启动的 Playwright 浏览器，`demoUrl` 是上面启动的本地桌面网址。也可以在[在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/)使用与站点配套的客户端。
 
 ```js
 import {VirtualDesktopPage} from './client.mjs';
@@ -542,7 +527,6 @@ const context = await browser.newContext();
 try {
   const page = await context.newPage();
   await page.goto(demoUrl);
-  await page.locator('#dock button[data-app-id="org.idea2crate.notes"]').click();
   const app = new VirtualDesktopPage(page, {canvas: 'canvas[data-app-id="org.idea2crate.notes"]'});
   await app.ready();
   await app.waitForSnapshot(({controls}) => controls.some(c => c.key === 'NoteText'));

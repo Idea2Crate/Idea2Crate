@@ -1,5 +1,7 @@
 # Idea2Crate Virtual Desktop 静态站点产物
 
+[English](static-site.en.md) · [快速入门](quick-start.md) · [在线演示](https://idea2crate.github.io/Idea2Crate/examples/notes/)
+
 `export-site` 将应用和 Virtual Desktop 启动页写到一个静态目录。发布时保留整个目录的结构，
 站点从根 `index.html` 打开。导出命令和 GitHub Pages 部署步骤见[快速入门](quick-start.md#导出到-github-pages)。
 
@@ -17,7 +19,7 @@
 
 ## 独立应用
 
-只传一个应用且省略 `--desktop` 时，导出目录包含以下文件。
+只传一个应用且省略 `--desktop`、`--open` 和 `--no-open` 时，导出目录包含以下文件。
 
 | 文件 | 用途 |
 | --- | --- |

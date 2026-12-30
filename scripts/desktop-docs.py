@@ -60,6 +60,35 @@ def check_sysroots(cli, rust, modes):
         raise SystemExit(f"expected {modes} for Rust {rust}, got {report}")
 
 
+def check_guides(version, lang, other):
+    quick = f"crates/idea2crate-virtual-desktop/docs/quick-start{lang}.md"
+    check(
+        f"README{lang}.md",
+        f"README{other}.md",
+        quick,
+        DEMO,
+        COMPATIBILITY,
+        f"{REPO}/releases",
+    )
+    text = check(quick, f"quick-start{other}.md", COMPATIBILITY)
+    sdk = "idea2crate-virtual-desktop"
+    examples = re.findall(r"```toml\n(.*?)\n```", text, re.DOTALL)
+    dependencies = [tomllib.loads(block).get("dependencies", {}) for block in examples]
+    pins = [deps for deps in dependencies if sdk in deps]
+    if not pins:
+        raise SystemExit(f"{quick} is missing the SDK example")
+    for deps in pins:
+        dep = deps[sdk]
+        if (
+            not isinstance(dep, dict)
+            or dep.get("version") != f"={version}"
+            or dep.get("tag") != f"v{version}"
+            or dep.get("git") != REPO
+        ):
+            raise SystemExit(f"{quick} must pin the SDK and tag for CLI {version}")
+    return pins
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
@@ -68,24 +97,8 @@ def main():
     parser.add_argument("--release", action="store_true")
     args = parser.parse_args()
     version, output = args.version, args.output
-    for guide, other in [("README.md", "README.en.md"), ("README.en.md", "README.md")]:
-        check(guide, other, DEMO, COMPATIBILITY, f"{REPO}/releases")
-
-    quick = "crates/idea2crate-virtual-desktop/docs/quick-start.md"
-    examples = re.findall(
-        r"```toml\n(.*?)\n```", check(quick, COMPATIBILITY), re.DOTALL
-    )
-    sdk = "idea2crate-virtual-desktop"
-    dependencies = [tomllib.loads(block).get("dependencies", {}) for block in examples]
-    pins = [deps[sdk] for deps in dependencies if sdk in deps]
-    if not pins or any(
-        not isinstance(dep, dict)
-        or dep.get("version") != f"={version}"
-        or dep.get("tag") != f"v{version}"
-        or dep.get("git") != REPO
-        for dep in pins
-    ):
-        raise SystemExit(f"{quick} must pin the SDK and tag for CLI {version}")
+    if check_guides(version, "", ".en") != check_guides(version, ".en", ""):
+        raise SystemExit("Quick start guides must use the same SDK and dependencies")
 
     notes = f"docs/releases/{version}.md"
     security = f"docs/releases/{version}-security.md"
