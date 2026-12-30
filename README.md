@@ -1,30 +1,34 @@
 # Idea2Crate
 
-[English](README.en.md) · [在线桌面](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [下载 CLI](https://github.com/Idea2Crate/Idea2Crate/releases) · [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md)
+[![CI](https://img.shields.io/github/actions/workflow/status/Idea2Crate/Idea2Crate/ci.yml?branch=main&label=CI)](https://github.com/Idea2Crate/Idea2Crate/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/Idea2Crate/Idea2Crate)](LICENSE) [![Rust 1.101.0+](https://img.shields.io/badge/Rust-1.101.0%2B-b7410e?logo=rust)](Cargo.toml) [![CLI for Apple silicon and Linux x64](https://img.shields.io/badge/CLI-macOS%20arm64%20%7C%20Linux%20x64-2563eb)](https://github.com/Idea2Crate/Idea2Crate/releases)
 
-**Virtual Desktop 让 egui 应用在浏览器里共享桌面和文件。** 用 `i2app run` 本地调试，用 `i2app export-site` 导出静态站点。
+[English](README.en.md) · [在线演示](https://idea2crate.github.io/Idea2Crate/examples/notes/) · [下载 CLI](https://github.com/Idea2Crate/Idea2Crate/releases) · [快速入门](crates/idea2crate-virtual-desktop/docs/quick-start.md) · [并行测试](tests/browser/parallel.mjs)
+
+**用 Virtual Desktop 把 egui 应用做成网页演示，分享一个链接就能试用。** 同一个服务可以同时运行多个独立桌面，方便并行测试。
 
 | [共享文件](https://idea2crate.github.io/Idea2Crate/examples/notes/) | [截图识字](https://idea2crate.github.io/Snip2Pin/) |
 | :---: | :---: |
 | [![记事本已保存骑行路线，文件管理器选中了同一个 trip.txt](site/desktop.webp)](site/desktop.webp) | [![Snip2Pin 贴图中选中的两行文字已粘贴到记事本的出行清单](docs/images/snip2pin.webp)](docs/images/snip2pin.webp) |
+| 在记事本里写几行字，点「另存为」保存为 `trip.txt`。从 Dock 打开文件管理器，双击文件即可重开。 | 从 Dock 打开记事本，写两行待办。用 Snip2Pin 框选两行，右键点贴图，选「其他操作」→「复制图中文字」，再粘贴回记事本。 |
 
-- 在自动打开的记事本里写几行字，点「另存为」保存为 `trip.txt`。从 Dock 打开文件管理器，双击文件即可在记事本重开。
-- 在 Snip2Pin 演示里从 Dock 打开记事本，写两行待办。用 Snip2Pin 框选两行，右键点贴图，选「其他操作」→「复制图中文字」，再粘贴回记事本。
-
-点标题试用，点图放大。图中数据为虚构示例。每个标签页有独立的桌面，刷新会清空文件改动和临时安装的应用。
+点标题试用，点图放大。配图来自演示，使用虚构数据。每个标签页有独立的文件和剪贴板，刷新会清空更改和临时安装的应用。
 
 ## 在本机运行
 
-从发布页下载 Apple 芯片 Mac 或 Linux x86-64 的归档和同名 `.sha256` 文件。把 `ARCHIVE` 换成完整归档名。先校验，失败时停止。
+运行现成应用无需安装 Rust。从[发布页](https://github.com/Idea2Crate/Idea2Crate/releases)下载 Apple 芯片 Mac 或 Linux x86-64 的归档和同名 `.sha256` 文件。把 `ARCHIVE` 换成完整归档名，校验失败时停止。
 
 ```sh
-shasum -a 256 -c ARCHIVE.sha256
-tar -xzf ARCHIVE
+shasum -a 256 -c ARCHIVE.sha256 && tar -xzf ARCHIVE
+```
+
+macOS 版使用固定自签名证书，未经 Apple 公证。首次运行前，请按包内 `SECURITY.md` 或[对应版本的安全报告](docs/releases/)核对签名和证书指纹。
+
+```sh
 cd virtual-desktop
 ./bin/i2app run --open notes -p 0 --no-system-clipboard
 ```
 
-打开终端打印的本地网址。剪贴板只在页内共享。应用和桌面同源，只运行可信应用。macOS 版使用固定自签名证书，未经 Apple 公证。验签步骤和证书指纹见包内 `SECURITY.md` 或[对应版本的安全报告](docs/releases/)。
+打开终端打印的本地网址。应用和桌面同源，只运行可信应用。按 Ctrl+C 停止服务。
 
 ## 指定启动应用
 
@@ -36,6 +40,14 @@ cd virtual-desktop
 ```
 
 第一条命令打开 A 和 B，C 和 D 可按需启动。第二条导出带记事本的完整桌面。单个包默认导出为独立应用，加 `--desktop` 可保留桌面。用 HTTPS 或本机回环 HTTP 提供整个目录。详见[导出到 GitHub Pages](crates/idea2crate-virtual-desktop/docs/quick-start.md#导出到-github-pages)。
+
+## 在后台并行测试
+
+多个 Agent 可以共用同一个本地服务。为每个任务创建独立的 Playwright `BrowserContext`，启动服务时加上 `--no-system-clipboard`，让剪贴板只在各自的页面内共享。
+
+[入门示例](crates/idea2crate-virtual-desktop/docs/quick-start.md#4-agent-用正常浏览器输入操作)演示如何操作记事本。[并行测试](tests/browser/parallel.mjs)在三个会话里分别剪切和粘贴不同的文字，再重置其中一个，检查另外两个是否保留原文。原生窗口、系统权限和全局快捷键仍需在目标系统上验证。
+
+## 开发指南
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
