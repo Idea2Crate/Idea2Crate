@@ -175,18 +175,18 @@ WASM 由属性宏导出 `start()`。界面代码放在 `src/app.rs`。在仓库�
 
 ## 2. 在自己的项目接入
 
-使用发行包时，把启动器锁定到下载的 CLI 版本。下面的例子对应已发布的 alpha.5，沿用它的 egui/eframe 0.37。使用其他版本时从对应标签打开本指南。
+使用发行包时，把启动器和宏锁定到下载的 CLI 版本。以下示例适用于 alpha.6。使用其他版本时，从对应标签打开本指南。
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.5", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.5", features = ["launcher"] }
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.6", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.6", features = ["launcher"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
-使用当前源码时，从同一提交构建 CLI、标准库和应用。将上面 SDK 的 `version` 和 `tag` 替换为 `rev = "<完整提交 SHA>"`，把应用的 `eframe` 和直接使用的 `egui`、`egui-winit` 一起升到 `0.38.1`。用 `cargo tree --target wasm32-unknown-unknown -i egui` 确认应用和 SDK 共用同一份 egui。
+从 alpha.5 升级时，同步更新项目中直接使用的 `egui`、`egui-winit` 和 `eframe`，用 `cargo tree --target wasm32-unknown-unknown -i egui` 确认应用和 SDK 共用同一份 egui。从源码联调时，将 SDK 的 `version` 和 `tag` 替换为 `rev = "<完整提交 SHA>"`，从同一提交构建 CLI 和标准库。
 
 `cdylib` 产出交给 `pack` 的原始 `.wasm`。同一个库还要供其他 Rust 目标链接时，再加上 `rlib`。
 
@@ -363,7 +363,7 @@ i2app run app.wasm -m ./draft.txt:notes/draft.txt
 
 #### 核对编译器和标准库
 
-从当前源码构建的 CLI 支持离线查询。早期发行版没有这条命令，请在[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)里查下载包的版本。即使 CLI 版本号相同，源码构建也可能已切换工具链。
+从 alpha.6 起，CLI 支持离线查询。早期发行版请查[兼容性表](https://idea2crate.github.io/Idea2Crate/#rust)。即使 CLI 版本号相同，源码构建也可能已切换工具链。
 
 ```sh
 i2app sysroot list

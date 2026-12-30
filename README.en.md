@@ -49,7 +49,7 @@ Give each task a separate Playwright `BrowserContext` and use `--no-system-clipb
 
 | Task | Guide |
 | --- | --- |
-| Match the bundled Wasm standard library to your compiler | [Rust compatibility table](https://idea2crate.github.io/Idea2Crate/#rust) · `i2app sysroot list` in current source builds |
+| Match the bundled Wasm standard library to your compiler | [Rust compatibility table](https://idea2crate.github.io/Idea2Crate/#rust) · Run `i2app sysroot list` locally |
 | Build and package an egui app | [Quick start](crates/idea2crate-virtual-desktop/docs/quick-start.en.md#bring-an-egui-app) |
 | Share a native and browser app factory | [Notes example](examples/notes/README.en.md) |
 | Find controls, send input and check results | [Browser client](crates/idea2crate-virtual-desktop/docs/overview.en.md#browser-tests) |
