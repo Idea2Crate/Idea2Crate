@@ -35,18 +35,18 @@ The first command starts A and B and adds C and D for later. The second starts t
 
 ## Bring an egui app
 
-Match the launcher, macro and CLI to the same release or commit. For a packaged release, use the dependencies documented at that tag. For example, the released `v1.0.0-alpha.5` uses egui/eframe 0.37.
+Match the launcher, macro and CLI to the same release or commit. This example targets alpha.6. For other releases, use the guide at the corresponding Git tag.
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-idea2crate-virtual-desktop = { version = "=1.0.0-alpha.5", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.5", features = ["launcher"] }
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+idea2crate-virtual-desktop = { version = "=1.0.0-alpha.6", git = "https://github.com/Idea2Crate/Idea2Crate", tag = "v1.0.0-alpha.6", features = ["launcher"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts"] }
 ```
 
-Current source requires Rust 1.101.0 or later and egui/eframe 0.38.1. Replace the SDK's `version` and `tag` with `rev = "<full commit SHA>"` and build the CLI and standard library from that revision. Update any direct `egui` and `egui-winit` dependencies alongside `eframe`. Check for one egui version with `cargo tree --target wasm32-unknown-unknown -i egui`.
+Upgrading from alpha.5 requires Rust 1.101.0 or later. Update any direct `egui` and `egui-winit` dependencies alongside `eframe`. Check for one egui version with `cargo tree --target wasm32-unknown-unknown -i egui`. For a development build, replace the SDK's `version` and `tag` with `rev = "<full commit SHA>"` and build the CLI and standard library from that revision.
 
 Export your app factory once per Wasm module. Replace `MyApp` with your app's type. The [Notes entry point](../../../examples/notes/src/main.rs) shows how to reuse the same factory in a native binary.
 
@@ -76,7 +76,7 @@ For local iteration, pass the raw `.wasm` directly to `run`. Keep native-only de
 
 ### Files and threads
 
-Look up downloaded releases in the [Rust compatibility table](https://idea2crate.github.io/Idea2Crate/#rust). A source build can use a newer compiler under the same CLI version. Run `i2app sysroot list` in current source builds to compare compiler commits and thread modes. Add `--json` for scripts. With any version, `i2app cargo-config` verifies an exact match before printing a configuration path.
+Starting with alpha.6, run `i2app sysroot list` to compare compiler commits and thread modes. Add `--json` for scripts. Look up earlier releases in the [Rust compatibility table](https://idea2crate.github.io/Idea2Crate/#rust). A source build can use a newer compiler under the same CLI version. Run `i2app cargo-config` to verify an exact match and print the configuration path.
 
 For a source build, start at the repository root with the [pinned toolchain](../../../rust-toolchain.toml), Python 3.11 or later and an empty output directory for the standard library. The build script downloads and verifies the official Rust source archive.
 

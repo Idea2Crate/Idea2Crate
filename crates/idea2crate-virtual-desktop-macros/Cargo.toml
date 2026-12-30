@@ -1,6 +1,6 @@
 [package]
 name = "idea2crate-virtual-desktop-macros"
-version = "1.0.0-alpha.5"
+version = "1.0.0-alpha.6"
 edition = "2024"
 rust-version.workspace = true
 description = "WASM entry point for idea2crate-virtual-desktop"

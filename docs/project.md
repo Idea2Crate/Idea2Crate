@@ -37,6 +37,8 @@
 
 ## 构建与测试
 
+打包内置应用、运行浏览器套件或导出官网前，在仓库根目录运行 `git lfs pull` 获取图标和演示配图。已有钩子管理器时，确认其推送钩子会调用 `git lfs pre-push`。仅用 SDK 或构建标准库无需下载图片。
+
 开发使用 [Rust 工具链](../rust-toolchain.toml)、Node.js 24、Python 3.11 及以上和 pre-commit 4.7.0。`wasm-bindgen` CLI 版本须匹配 `Cargo.lock`，打包另需 cargo-about 0.9.2。宿主库是默认成员，独立应用用 `-p` 或 `--workspace` 显式构建。
 
 当前源码的 Rust 下限及应用共用的 egui、eframe、WASM 依赖在[工作区清单](../Cargo.toml)统一声明。升级时一起检查启动宏、内置应用和消费方的公开类型。

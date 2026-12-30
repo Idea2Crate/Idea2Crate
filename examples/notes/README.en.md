@@ -16,7 +16,7 @@ Use **New** for another window. Press Ctrl+F to find text, Enter to select a mat
 
 Run `cargo run --release --locked -p virtual-desktop-notes` at the repository root for the native app.
 
-For the browser build, first [build the CLI and threaded standard library](../../crates/idea2crate-virtual-desktop/docs/quick-start.en.md#files-and-threads) from the repository root. Check that the two versions below match.
+For the browser build, run `git lfs pull` from the repository root to retrieve the app icon. Then [build the CLI and threaded standard library](../../crates/idea2crate-virtual-desktop/docs/quick-start.en.md#files-and-threads) and check that the two versions below match.
 
 ```sh
 cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0

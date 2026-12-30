@@ -6,7 +6,7 @@
 
 ## 构建并运行 Web 版
 
-先在仓库根目录[构建 CLI 和线程标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#从源码构建线程版)。核对 `wasm-bindgen` 版本后，再编译和打包记事本。
+在仓库根目录运行 `git lfs pull` 取回应用图标，再[构建 CLI 和线程标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#从源码构建线程版)。核对 `wasm-bindgen` 版本后，再编译和打包记事本。
 
 ```sh
 cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
