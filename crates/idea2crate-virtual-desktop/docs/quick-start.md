@@ -46,24 +46,25 @@ cd virtual-desktop
 ```sh
 cargo build --release --locked -p idea2crate-virtual-desktop --features cli --bin i2app
 cli=target/release/i2app
+cargo run --release --locked -p virtual-desktop-tools --example icons
 cargo build --release --locked --target wasm32-unknown-unknown \
   --config "$("$cli" cargo-config)" \
   -p virtual-desktop-notes -p virtual-desktop-system-settings -p virtual-desktop-tools
 wasm=target/wasm32-unknown-unknown/release
 "$cli" pack "$wasm/virtual-desktop-notes.wasm" --app-id org.idea2crate.notes \
-  --name Notes --app-version 0.1.0 --icon examples/notes/icon.png \
+  --name Notes --app-version 0.1.0 --icon target/desktop-icons/notes.png \
   -c examples/notes/example.txt:example.txt -o target/release/apps/notes.i2app
 "$cli" pack "$wasm/virtual_desktop_system_settings.wasm" --app-id org.idea2crate.settings \
   --name "System Settings" --app-version 0.1.0 --desktop-settings \
-  --icon apps/system-settings/icon.png -o target/release/apps/system-settings.i2app
+  --icon target/desktop-icons/settings.png -o target/release/apps/system-settings.i2app
 "$cli" pack "$wasm/task-manager.wasm" --app-id org.idea2crate.task-manager \
   --name "Task Manager" --app-version 0.1.0 --desktop-settings \
-  --icon apps/desktop-tools/task-manager.png -o target/release/apps/task-manager.i2app
+  --icon target/desktop-icons/task-manager.png -o target/release/apps/task-manager.i2app
 "$cli" pack "$wasm/app-manager.wasm" --app-id org.idea2crate.app-manager \
   --name "App Manager" --app-version 0.1.0 --desktop-settings \
-  --icon apps/desktop-tools/app-manager.png -o target/release/apps/app-manager.i2app
+  --icon target/desktop-icons/app-manager.png -o target/release/apps/app-manager.i2app
 "$cli" pack "$wasm/files.wasm" --app-id org.idea2crate.files \
-  --name Files --app-version 0.1.0 --desktop-settings --icon apps/desktop-tools/files.png \
+  --name Files --app-version 0.1.0 --desktop-settings --icon target/desktop-icons/files.png \
   -c examples/notes/example.txt:example.txt -o target/release/apps/files.i2app
 "$cli" run
 ```

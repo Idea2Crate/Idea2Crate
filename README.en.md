@@ -8,7 +8,9 @@
 
 | [Share a file](https://idea2crate.github.io/Idea2Crate/examples/notes/) | [Copy text from a pin](https://idea2crate.github.io/Snip2Pin/) |
 | :---: | :---: |
-| [![A cycling route saved in Notes with the same trip.txt selected in Files](docs/images/desktop.en.webp)](docs/images/desktop.en.webp) | [![Two lines selected in a Snip2Pin capture and pasted into a checklist in Notes](docs/images/snip2pin.en.webp)](docs/images/snip2pin.en.webp) |
+| [![A cycling route saved in Notes with the same trip.txt selected in Files](https://idea2crate.github.io/assets/virtual-desktop/v1/desktop.en.webp)](https://idea2crate.github.io/assets/virtual-desktop/v1/desktop.en.webp) | [![Two lines selected in a Snip2Pin capture and pasted into a checklist in Notes](https://idea2crate.github.io/assets/virtual-desktop/v1/snip2pin.en.webp)](https://idea2crate.github.io/assets/virtual-desktop/v1/snip2pin.en.webp) |
+
+[Demo images](https://idea2crate.github.io/assets/) are hosted separately. App icons are built from SVG and ship with the archive for offline use.
 | Type a few lines in Notes and choose **Save as…** to save `trip.txt`. Open Files from the Dock and double-click the file to reopen it. | Open Notes from the Dock and type two tasks. Capture both lines with Snip2Pin. Right-click the pin, choose **Other actions → Copy Text from Image**, then paste into Notes. |
 
 Click a heading to try the demo or an image to enlarge it. Both demos use fictional data. Each tab has its own files and clipboard. Reloading clears changes and temporary installations.

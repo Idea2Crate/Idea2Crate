@@ -204,18 +204,17 @@ try {
   }
   console.log('PASS: standalone bundles, version metadata, IPv4 and IPv6, and HTTP boundaries');
 
+  execFileSync('cargo', ['run', '--release', '--locked', '-p', 'virtual-desktop-tools', '--example', 'icons'],
+    {cwd: new URL('../../', import.meta.url)});
   const installable = [
-    ['notes', 'Notes', notesWasm, 'examples/notes', []],
-    ['settings', 'System Settings', join(compiled, 'virtual_desktop_system_settings.wasm'),
-      'apps/system-settings', ['--desktop-settings']],
-    ['app-manager', 'App Manager', join(compiled, 'app-manager.wasm'),
-      'apps/desktop-tools', ['--desktop-settings']],
-  ].map(([id, name, path, source, permissions]) => {
+    ['notes', 'Notes', notesWasm, []],
+    ['settings', 'System Settings', join(compiled, 'virtual_desktop_system_settings.wasm'), ['--desktop-settings']],
+    ['app-manager', 'App Manager', join(compiled, 'app-manager.wasm'), ['--desktop-settings']],
+  ].map(([id, name, path, permissions]) => {
     const bundle = join(empty, `install-${id}.i2app`);
     const packagedFiles = id === 'notes' ? ['-c', `${seeds}:notes`] : [];
-    const icon = id === 'app-manager' ? 'app-manager.png' : 'icon.png';
     execFileSync(command, ['pack', path, '--app-id', `org.idea2crate.${id}`, '--name', name,
-      '--app-version', '0.1.0', '--icon', fileURLToPath(new URL(`../../${source}/${icon}`, import.meta.url)),
+      '--app-version', '0.1.0', '--icon', join(target, 'desktop-icons', `${id}.png`),
       ...permissions, ...packagedFiles, '-o', bundle]);
     return bundle;
   });

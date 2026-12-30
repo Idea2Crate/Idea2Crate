@@ -16,6 +16,7 @@ description: 为已有 egui 应用接入或更新 Idea2Crate Virtual Desktop，�
 1. 原生和浏览器共用一个 eframe `AppCreator` 和初始化流程。构造函数、共享界面和业务逻辑中不要写 WASM 或虚拟桌面的 `cfg` 分支与运行时探测。由宿主选择能力。目标选择留在入口，系统调用放到项目已有的平台目录，通用代码随功能组织。
 2. 编译到 `wasm32-unknown-unknown`。用到 `std::fs` 或 `std::thread` 时准备配套标准库，给 Cargo 传入 `--config "$(i2app cargo-config)"`，保留共享代码里的标准调用。各应用界面在独立 Worker 执行，耗时任务使用 Rust 后台线程。支持范围见快速入门。
 3. 原始 WASM 可直接传给 `i2app run`、`pack` 或 `export-site`。实时文件用 `run --mount`，分发资源用 `pack --copy` 或 `export-site --copy`，沿用应用原有相对路径。
+   图标由 SVG 生成 PNG 后交给 `--icon`。应用离线必需的模型等资源先按锁定的版本、大小和摘要核验，再用 `--copy` 按文件或白名单目录打包。文档配图使用独立的版本化地址。
 4. 独立窗口使用 egui 延迟视口，文字提示使用宿主提供的 `desktop::tooltip(&response, text)`。窗口装饰、留白、堆叠、输入和焦点问题在宿主修复。禁止在业务中补画浏览器专用界面或额外维护命中区域和焦点。
 5. 标准 egui 菜单和状态界面复用共享实现。不得为某个系统功能新增虚拟桌面专用的宿主分支、适配器或注册路径。需要单独接入的原生菜单、菜单栏和托盘图标在原生平台验收。
 

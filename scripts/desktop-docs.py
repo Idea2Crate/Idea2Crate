@@ -143,8 +143,7 @@ def main():
     )
     html = template.substitute(source=source, version=version, rust=rust, releases=rows)
     (output / "index.html").write_text(html, encoding="utf-8")
-    for asset in ("style.css", "desktop.webp"):
-        shutil.copyfile(Path("site") / asset, output / asset)
+    shutil.copyfile("site/style.css", output / "style.css")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,9 @@
 
 | [共享文件](https://idea2crate.github.io/Idea2Crate/examples/notes/) | [截图识字](https://idea2crate.github.io/Snip2Pin/) |
 | :---: | :---: |
-| [![记事本已保存骑行路线，文件管理器选中了同一个 trip.txt](site/desktop.webp)](site/desktop.webp) | [![Snip2Pin 贴图中选中的两行文字已粘贴到记事本的出行清单](docs/images/snip2pin.webp)](docs/images/snip2pin.webp) |
+| [![记事本已保存骑行路线，文件管理器选中了同一个 trip.txt](https://idea2crate.github.io/assets/virtual-desktop/v1/desktop.webp)](https://idea2crate.github.io/assets/virtual-desktop/v1/desktop.webp) | [![Snip2Pin 贴图中选中的两行文字已粘贴到记事本的出行清单](https://idea2crate.github.io/assets/virtual-desktop/v1/snip2pin.webp)](https://idea2crate.github.io/assets/virtual-desktop/v1/snip2pin.webp) |
+
+[演示配图](https://idea2crate.github.io/assets/)由独立站点提供。应用图标由 SVG 生成，运行下载包无需访问配图站。
 | 在记事本里写几行字，点「另存为」保存为 `trip.txt`。从 Dock 打开文件管理器，双击文件即可重开。 | 从 Dock 打开记事本，写两行待办。用 Snip2Pin 框选两行，右键点贴图，选「其他操作」→「复制图中文字」，再粘贴回记事本。 |
 
 点标题试用，点图放大。配图来自演示，使用虚构数据。每个标签页有独立的文件和剪贴板，刷新会清空更改和临时安装的应用。

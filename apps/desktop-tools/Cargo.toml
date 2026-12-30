@@ -14,5 +14,8 @@ eframe.workspace = true
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 
+[dev-dependencies]
+resvg = { version = "0.51.0", default-features = false }
+
 [lints.rust]
 unsafe_code = "forbid"
