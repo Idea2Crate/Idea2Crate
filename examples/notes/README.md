@@ -6,7 +6,7 @@
 
 ## 构建并运行 Web 版
 
-在仓库根目录运行 `git lfs pull` 取回应用图标，再[构建 CLI 和线程标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#从源码构建线程版)。核对 `wasm-bindgen` 版本后，再编译和打包记事本。
+在仓库根目录[构建 CLI 和线程标准库](../../crates/idea2crate-virtual-desktop/docs/quick-start.md#从源码构建线程版)。核对 `wasm-bindgen` 版本后，再从 SVG 生成图标并打包记事本。
 
 ```sh
 cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
@@ -16,12 +16,13 @@ wasm-bindgen --version
 两者版本应完全一致。构建时使用仓库锁定的 Rust 和 `wasm32-unknown-unknown` 目标。
 
 ```sh
+cargo run --release --locked -p virtual-desktop-tools --example icons
 cli=./target/release/i2app
 wasm=target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
 cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
   --config "$("$cli" cargo-config)"
 "$cli" pack "$wasm" --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 \
-  --icon examples/notes/icon.png -c examples/notes/example.txt:example.txt -o target/web/notes.i2app
+  --icon target/desktop-icons/notes.png -c examples/notes/example.txt:example.txt -o target/web/notes.i2app
 "$cli" run target/web/notes.i2app -p 0 --no-system-clipboard
 ```
 

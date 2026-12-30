@@ -16,22 +16,23 @@ Use **New** for another window. Press Ctrl+F to find text, Enter to select a mat
 
 Run `cargo run --release --locked -p virtual-desktop-notes` at the repository root for the native app.
 
-For the browser build, run `git lfs pull` from the repository root to retrieve the app icon. Then [build the CLI and threaded standard library](../../crates/idea2crate-virtual-desktop/docs/quick-start.en.md#files-and-threads) and check that the two versions below match.
+From the repository root, [build the CLI and threaded standard library](../../crates/idea2crate-virtual-desktop/docs/quick-start.en.md#files-and-threads) and check that the two versions below match.
 
 ```sh
 cargo tree --locked --target wasm32-unknown-unknown -i wasm-bindgen --depth 0
 wasm-bindgen --version
 ```
 
-Build and package Notes with the pinned Rust toolchain and the `wasm32-unknown-unknown` target.
+Generate the icons from SVG, then build and package Notes with the pinned Rust toolchain and the `wasm32-unknown-unknown` target.
 
 ```sh
+cargo run --release --locked -p virtual-desktop-tools --example icons
 cli=./target/release/i2app
 wasm=target/wasm32-unknown-unknown/release/virtual-desktop-notes.wasm
 cargo build --release --locked -p virtual-desktop-notes --target wasm32-unknown-unknown \
   --config "$("$cli" cargo-config)"
 "$cli" pack "$wasm" --app-id org.idea2crate.notes --name Notes --app-version 0.1.0 \
-  --icon examples/notes/icon.png -c examples/notes/example.txt:example.txt -o target/web/notes.i2app
+  --icon target/desktop-icons/notes.png -c examples/notes/example.txt:example.txt -o target/web/notes.i2app
 "$cli" run target/web/notes.i2app -p 0 --no-system-clipboard
 ```
 

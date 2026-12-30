@@ -37,13 +37,13 @@
 
 ## 构建与测试
 
-打包内置应用、运行浏览器套件或导出官网前，在仓库根目录运行 `git lfs pull` 获取图标和演示配图。已有钩子管理器时，确认其推送钩子会调用 `git lfs pre-push`。仅用 SDK 或构建标准库无需下载图片。
+内置图标的源文件为 SVG。归档、Pages 与浏览器测试用锁定的 `resvg` 生成 `target/desktop-icons/*.png`。手动打包前运行 `cargo run --release --locked -p virtual-desktop-tools --example icons`。渲染库仅用于开发构建。文档截图和动图使用[独立资源站](https://idea2crate.github.io/assets/)的版本化地址，维护图集无需运行产品 CI。
 
 开发使用 [Rust 工具链](../rust-toolchain.toml)、Node.js 24、Python 3.11 及以上和 pre-commit 4.7.0。`wasm-bindgen` CLI 版本须匹配 `Cargo.lock`，打包另需 cargo-about 0.9.2。宿主库是默认成员，独立应用用 `-p` 或 `--workspace` 显式构建。
 
 当前源码的 Rust 下限及应用共用的 egui、eframe、WASM 依赖在[工作区清单](../Cargo.toml)统一声明。升级时一起检查启动宏、内置应用和消费方的公开类型。
 
-安装钩子用 `pre-commit install`。已有 `core.hooksPath` 时使用原工具的集成方式，保留安全和 LFS 钩子。[本地检查](../.pre-commit-config.yaml)涵盖格式、WASM 和原生 Clippy、凭据模式及其回归。凭据检查脚本只需 Python 3.9 及以上标准库，不能替代 GitHub 密钥扫描和推送保护。Ubuntu 的 [verify](../.github/workflows/ci.yml) 是合并必需检查。
+安装钩子用 `pre-commit install`。已有 `core.hooksPath` 时使用原工具的集成方式，保留安全检查和已有钩子。[本地检查](../.pre-commit-config.yaml)涵盖格式、WASM 和原生 Clippy、凭据模式及其回归。凭据检查脚本只需 Python 3.9 及以上标准库，不能替代 GitHub 密钥扫描和推送保护。Ubuntu 的 [verify](../.github/workflows/ci.yml) 是合并必需检查。
 
 在仓库根目录按顺序执行，先用普通 WASM 构建。浏览器依赖和 Chromium 的准备步骤见上述 CI。所有构建使用默认 `target/`。
 
@@ -79,7 +79,7 @@ node tests/browser/stdlib-fs.mjs target/release/i2app target/wasm32-unknown-unkn
 3. 只取本次成功运行的 `i2app-linux-x64` 和 `i2app-macos-arm64`。逐包核对 SHA-256，在对应平台解压并运行 `bin/i2app --version`。macOS 另执行 `bash scripts/sign-virtual-desktop-macos.sh --verify PATH_TO_I2APP`。
 4. 用同一提交发布两个归档和两份校验文件。重新下载并核对公开文件、在线桌面的五个内置应用、记事本交互、发布与安全链接。禁止替换已公开文件。
 
-本地试打包时使用空目录。执行 `bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives`。用 `pages` 模式构建[演示站点](../crates/idea2crate-virtual-desktop/docs/static-site.md)，再通过本机回环 HTTP 预览。Pages 在 PR 上只构建，主分支构建成功后可部署到 `github-pages`。
+本地试打包时使用空目录。离线构建前准备好依赖缓存和固定版本的官方 `rust-src` 压缩包，设 `CARGO_NET_OFFLINE=true` 和 `RUST_SRC_ARCHIVE`（归档的绝对路径）。脚本对本地和在线来源使用同一个 SHA-256。执行 `bash scripts/build-virtual-desktop.sh archive target/virtual-desktop-archives`。用 `pages` 模式构建[演示站点](../crates/idea2crate-virtual-desktop/docs/static-site.md)，再通过本机回环 HTTP 预览。Pages 在 PR 上只构建，主分支构建成功后可部署到 `github-pages`。
 
 ### 可选的 crates.io 打包预演
 

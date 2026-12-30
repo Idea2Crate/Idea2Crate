@@ -19,10 +19,17 @@ trap 'rm -rf "$scratch"' EXIT
 rust_version="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
 rust_source_sha256=3b07a7dead424a5f21ed8a09e5b6547180db934f1236b89ad3cd72a2df677256
 rust_source="rust-src-$rust_version"
-curl --fail --silent --show-error --location \
-    "https://static.rust-lang.org/dist/$rust_source.tar.xz" -o "$scratch/$rust_source.tar.xz"
-(cd "$scratch" && printf '%s  %s.tar.xz\n' "$rust_source_sha256" "$rust_source" | shasum -a 256 -c -)
-tar -xf "$scratch/$rust_source.tar.xz" -C "$scratch"
+archive="${RUST_SRC_ARCHIVE:-$scratch/$rust_source.tar.xz}"
+if [[ -z "${RUST_SRC_ARCHIVE:-}" ]]; then
+    if [[ "${CARGO_NET_OFFLINE:-}" == true ]]; then
+        echo "Set RUST_SRC_ARCHIVE to $rust_source.tar.xz for an offline build." >&2
+        exit 1
+    fi
+    curl --fail --silent --show-error --location \
+        "https://static.rust-lang.org/dist/$rust_source.tar.xz" -o "$archive"
+fi
+printf '%s  %s\n' "$rust_source_sha256" "$archive" | shasum -a 256 -c -
+tar -xf "$archive" -C "$scratch"
 
 prefix="$scratch/virtual-desktop"
 library="$scratch/$rust_source/rust-src/lib/rustlib/src/rust/library"
@@ -77,18 +84,20 @@ cp "$scratch/$rust_source/LICENSE-APACHE" "$prefix/RUST-LICENSE-APACHE"
 cp "$scratch/$rust_source/LICENSE-MIT" "$prefix/RUST-LICENSE-MIT"
 cp "$scratch/$rust_source/COPYRIGHT" "$prefix/RUST-COPYRIGHT"
 
+cargo run --release --locked -p virtual-desktop-tools --example icons
 pack() {
-    local id="$1" name="$2" binary="$3" icon="$4"
-    shift 4
+    local id="$1" name="$2" binary="$3"
+    shift 3
     "$cli" pack "$wasm/$binary.wasm" --app-id "org.idea2crate.$id" \
-        --name "$name" --app-version 0.1.0 --icon "$icon" -o "$prefix/bin/apps/$id.i2app" "$@"
+        --name "$name" --app-version 0.1.0 --icon "target/desktop-icons/$id.png" \
+        -o "$prefix/bin/apps/$id.i2app" "$@"
 }
 
-pack notes Notes virtual-desktop-notes examples/notes/icon.png --copy examples/notes/example.txt:example.txt
-pack settings "System Settings" virtual_desktop_system_settings apps/system-settings/icon.png --desktop-settings
-pack task-manager "Task Manager" task-manager apps/desktop-tools/task-manager.png --desktop-settings
-pack app-manager "App Manager" app-manager apps/desktop-tools/app-manager.png --desktop-settings
-pack files Files files apps/desktop-tools/files.png --desktop-settings --copy examples/notes/example.txt:example.txt
+pack notes Notes virtual-desktop-notes --copy examples/notes/example.txt:example.txt
+pack settings "System Settings" virtual_desktop_system_settings --desktop-settings
+pack task-manager "Task Manager" task-manager --desktop-settings
+pack app-manager "App Manager" app-manager --desktop-settings
+pack files Files files --desktop-settings --copy examples/notes/example.txt:example.txt
 
 if [[ "$mode" == pages ]]; then
     for notice in "$prefix"/RUST-*; do
